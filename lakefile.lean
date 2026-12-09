@@ -10,10 +10,11 @@ package huh where
 
 require uproar from git "https://github.com/katzenpost/uproar.git" @ "93e09c06ba5e66e9801509859b093bfd24f5d356"
 
--- Directly, for Argon2 (Cryptlib.Primitives.KDF.Argon2), and at lean_tls's revision for ML-DSA-65.
-require cryptlib from git "https://github.com/katzenpost/cryptlib.git" @ "c4ead95fdae9402559b4711dcb14c86ea77e7be1"
-
 require lean_quic from git "https://github.com/katzenpost/lean_quic.git" @ "1af2400553b253e252fdbc55e7cd03cdf98c7ddc"
+
+-- Directly, for Argon2 (Cryptlib.Primitives.KDF.Argon2). Declared last so that its pins, Mathlib.s
+-- included, take precedence over those inherited through uproar and lean_quic.
+require cryptlib from git "https://github.com/katzenpost/cryptlib.git" @ "973cb6767b9791534a06977f93c4b1be8aa4f104"
 
 @[default_target]
 lean_lib Huh
