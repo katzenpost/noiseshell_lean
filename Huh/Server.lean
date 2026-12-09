@@ -54,10 +54,10 @@ structure Proc where
 abbrev Spawner := Option PtyReq → Option Bytes16 → IO Proc
 
 structure Config where
-  hostKey : KeyPair
+  hostKey : Identity
   /-- The host key's seed, from which the QUIC identity is derived. -/
-  hostSeed : ByteArray := .empty
-  authorized : List ByteArray
+  hostSeed : Seed
+  authorized : List PublicKey
   log : UInt32 → String → IO Unit
 
 abbrev Outbox := Std.CloseableChannel.Sync (Msg .server)
@@ -133,10 +133,10 @@ partial def reader {p : Phase} (frames : Frames) (rcv : Receiver .server) (st : 
 handshake reads with `handshakeRecv`, which can give up early. -/
 def session (cfg : Config) (peer : String) (frames : Frames) (spawn : Spawner)
     (handshakeRecv : IO (Option Frame) := frames.recv) : IO Unit := do
-  let est ← handshake false cfg.hostKey frames.send handshakeRecv
+  let est ← handshake .server cfg.hostKey frames.send handshakeRecv
     (fun k => pure (cfg.authorized.contains k))
   cfg.log logInfo s!"{peer}: accepted {fingerprint est.remoteStatic}"
-  let (snd, rcv) := split est.transport
+  let (snd, rcv) := est.split
   let out : Outbox ← Std.CloseableChannel.Sync.new
   raceFailures (writer frames snd out) (reader frames rcv .awaiting spawn out)
 

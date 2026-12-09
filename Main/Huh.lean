@@ -36,7 +36,7 @@ def main (args : List String) : IO UInt32 := do
   unless private_ do return ← fail s!"{keyPath} must be private to its owner"
   let key ← try
       match file with
-      | .plain seed => IO.ofExcept ((keyPairOfSeed seed).mapError IO.userError)
+      | .plain seed => IO.ofExcept ((Identity.ofSeed seed).mapError IO.userError)
       | .encrypted f =>
         unlockWith f (readPassphrase s!"Passphrase for {keyPath}: ")
           (IO.eprintln s!"huh: {·}")

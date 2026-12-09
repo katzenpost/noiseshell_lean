@@ -28,6 +28,7 @@ def outbox : IO Outbox := Std.CloseableChannel.Sync.new
 
 def run : IO Nat := do
   let t ← Suite.new "server"
+  let e ← establish (← keyOf "client") (← keyOf "server")
   t.expect (match exitStatus 3 "" with | .code 3 => true | _ => false) "exit status code"
   t.expect (match exitStatus 0 "TERM" with | .signal n => n.bytes == bytes "TERM" | _ => false) "exit status signal"
   t.expect (text (bytes "ls -l") == some "ls -l") "text"
@@ -64,7 +65,7 @@ def run : IO Nat := do
   t.expect (match ms.getLast? with | some (.exit (.code 7)) => true | _ => false) "finish ends with exit"
 
   -- writer
-  let (snd, rcv) := channel .server
+  let (snd, rcv) := channel e .server
   let out ← outbox
   for m in [Msg.stdout (chunk "x"), .exit (.code 0), .stdout (chunk "after exit")] do out.send m
   let (frames, sent) ← scriptedFrames []
@@ -79,7 +80,7 @@ def run : IO Nat := do
 
   -- reader
   let readerRun (msgs : List (Msg .client)) (tamper := false) : IO (Except IO.Error Unit × Array String) := do
-    let (snd, rcv) := channel .client
+    let (snd, rcv) := channel e .client
     let (cts, _) ← sealAll snd msgs
     let cts := if tamper then cts.map Tests.Secure.flipLast else cts
     let (frames, _) ← scriptedFrames cts

@@ -23,6 +23,7 @@ def fakeTerminal (input : List ByteArray) :
 
 def run : IO Nat := do
   let t ← Suite.new "client"
+  let e ← establish (← keyOf "client") (← keyOf "server")
   t.expect (exitCode (.code 0) == 0 && exitCode (.code 42) == 42 && exitCode (.code 255) == 255) "exit codes"
   t.expect (exitCode (.signal (b16 "TERM")) == 143 && exitCode (.signal (b16 "KILL")) == 137) "signal exit codes"
   t.expect (exitCode (.signal (b16 "NOPE")) == 255) "unknown signal"
@@ -48,7 +49,7 @@ def run : IO Nat := do
   t.expect (sameMsgs (← drain out).toList [.windowChange 30 100, .windowChange 40 120]) "watchSize"
 
   -- writer
-  let (snd, rcv) := channel .client
+  let (snd, rcv) := channel e .client
   let out : Outbox ← Std.CloseableChannel.Sync.new
   for m in [Msg.open_ none none, .stdinEof] do out.send m
   out.close
@@ -59,7 +60,7 @@ def run : IO Nat := do
 
   -- reader
   let readerRun (msgs : List (Msg .server)) : IO (Except IO.Error UInt32 × ByteArray × ByteArray) := do
-    let (snd, rcv) := channel .server
+    let (snd, rcv) := channel e .server
     let (cts, _) ← sealAll snd msgs
     let (frames, _) ← scriptedFrames cts
     let (term, out, err) ← fakeTerminal []

@@ -4,7 +4,11 @@ open Huh Uproar
 
 namespace Tests.Keys
 
-def seed (b : UInt8) : ByteArray := ByteArray.mk (Array.replicate 32 b)
+def seed (b : UInt8) : Seed := Vector.replicate 32 b
+
+def pinOf (b : UInt8) : Pin := Vector.replicate _ b
+
+def seedFile (b : UInt8) : ByteArray := Cryptlib.Util.Bytes.ofVector (seed b)
 
 /-- Small Argon2id parameters, so the tests stay fast. -/
 def tinyKdf : KdfParams := { memoryKiB := 8, passes := 1, lanes := 1 }
@@ -14,8 +18,8 @@ def contains (s pat : String) : Bool := (s.splitOn pat).length > 1
 def flip (b : ByteArray) (i : Nat) : ByteArray := b.set! i (b.get! i ^^^ 1)
 
 def encrypted (t : Suite) : IO Unit := do
-  let salt := ByteArray.mk (Array.replicate 16 9)
-  let nonce := ByteArray.mk (Array.replicate 12 8)
+  let salt := Vector.replicate 16 9
+  let nonce := Vector.replicate 12 8
   let .ok file := encryptSeed tinyKdf salt nonce "hunter2" (seed 1)
     | t.expect false "encrypt a seed"
   t.expect (file.size == encryptedKeyLen) "encrypted key size"
@@ -32,7 +36,7 @@ def encrypted (t : Suite) : IO Unit := do
     | .error e => contains e "too much" | .ok _ => false) "too much memory asked for"
   let lanes := (file.set! 16 0).set! 17 1
   t.expect (!(decryptSeed lanes "hunter2").toBool) "too many lanes"
-  t.expect (match parseKeyFile (seed 1) with | .ok (.plain s) => s == seed 1 | _ => false)
+  t.expect (match parseKeyFile (seedFile 1) with | .ok (.plain s) => s == seed 1 | _ => false)
     "a 32-byte file is a plain key"
   t.expect (match parseKeyFile file with | .ok (.encrypted _) => true | _ => false)
     "an encrypted key file"
@@ -44,7 +48,7 @@ def encrypted (t : Suite) : IO Unit := do
     return a.headD ""
   let warned ← IO.mkRef 0
   let kp ← unlockWith file ask (fun _ => warned.modify (· + 1))
-  t.expect (some kp.pub == ((keyPairOfSeed (seed 1)).toOption.map (·.pub)) && (← warned.get) == 1)
+  t.expect (some kp.pub == ((Identity.ofSeed (seed 1)).toOption.map (·.pub)) && (← warned.get) == 1)
     "unlock on the second attempt"
   answers.set ["a", "b", "c", "hunter2"]
   t.throws "three wrong passphrases" (unlockWith file ask (fun _ => pure ()))
@@ -59,14 +63,13 @@ def names (t : Suite) : IO Unit := do
 
 def files (t : Suite) : IO Unit := do
   let dir ← IO.FS.createTempDir
-  let .ok enc := encryptSeed tinyKdf (ByteArray.mk (Array.replicate 16 9))
-      (ByteArray.mk (Array.replicate 12 8)) "pw" (seed 2)
+  let .ok enc := encryptSeed tinyKdf (Vector.replicate 16 9) (Vector.replicate 12 8) "pw" (seed 2)
     | t.expect false "encrypt a seed"
-  IO.FS.writeBinFile (dir / "plain.private") (seed 1)
+  IO.FS.writeBinFile (dir / "plain.private") (seedFile 1)
   IO.FS.writeBinFile (dir / "enc.private") enc
-  IO.FS.writeBinFile (dir / "old") (seed 1)
+  IO.FS.writeBinFile (dir / "old") (seedFile 1)
   let hk ← readHostKey (dir / "plain.private")
-  t.expect (some hk.pub == ((keyPairOfSeed (seed 1)).toOption.map (·.pub))) "read a host key"
+  t.expect (some hk.pub == ((Identity.ofSeed (seed 1)).toOption.map (·.pub))) "read a host key"
   match ← (readHostKey (dir / "enc.private")).toBaseIO with
   | .error e => t.expect (contains (toString e) "host keys must not be encrypted") "encrypted host key"
   | .ok _ => t.expect false "encrypted host key refused"
@@ -78,11 +81,10 @@ def files (t : Suite) : IO Unit := do
 
 def run : IO Nat := do
   let t ← Suite.new "keys"
-  t.expect (!(keyPairOfSeed (ByteArray.mk (Array.replicate 31 0))).toBool) "31-byte seed"
-  let some a := (keyPairOfSeed (seed 1)).toOption | t.expect false "32-byte seed"; t.finish
-  let some a' := (keyPairOfSeed (seed 1)).toOption | t.expect false "32-byte seed again"; t.finish
-  let some b := (keyPairOfSeed (seed 2)).toOption | t.expect false "second seed"; t.finish
-  t.expect (a.pub.size == kem.pubLen) "public key size"
+  t.expect (vectorOf? 32 (ByteArray.mk (Array.replicate 31 0))).isNone "31-byte seed"
+  let some a := (Identity.ofSeed (seed 1)).toOption | t.expect false "32-byte seed"; t.finish
+  let some a' := (Identity.ofSeed (seed 1)).toOption | t.expect false "32-byte seed again"; t.finish
+  let some b := (Identity.ofSeed (seed 2)).toOption | t.expect false "second seed"; t.finish
   t.expect (a.pub == a'.pub && a.priv == a'.priv) "deterministic"
   t.expect (a.pub != b.pub) "different seeds, different keys"
   let line := publicLine a.pub "alice@laptop"
@@ -125,7 +127,7 @@ def run : IO Nat := do
   t.expect (checkHost file "h4:22" a.pub == .unknown) "unknown host"
   t.expect (checkHost "" "h1:2222" a.pub == .unknown) "empty known hosts"
   -- QUIC pins
-  let pin := seed 9
+  let pin := pinOf 9
   t.expect (parsePin (pinField pin) == some pin) "pin field round trip"
   for bad in ["quic-mldsa65=00", "quic-mldsa65=zz", "quic-ed25519=" ++ (pinField pin).drop 13, "alice@laptop"] do
     t.expect (parsePin bad == none) s!"bad pin field {bad.quote}"
@@ -135,12 +137,12 @@ def run : IO Nat := do
   t.expect (parseAuthorized (hostPublicLine a.pub pin) == [a.pub]) "a host public line is a public key"
   let pinned := String.intercalate "\n"
     [knownHostLine (seed 1) "h1:2222" a.pub pin, knownHostLine (seed 2) "h2:22" b.pub,
-     "h3:22 " ++ hostPublicLine b.pub (seed 10) "comment", "h1:2222 " ++ hostPublicLine a.pub (seed 11)]
+     "h3:22 " ++ hostPublicLine b.pub (pinOf 10) "comment", "h1:2222 " ++ hostPublicLine a.pub (pinOf 11)]
   t.expect (parseKnownHosts pinned == [(hashHost (seed 1) "h1:2222", a.pub), (hashHost (seed 2) "h2:22", b.pub),
     ("h3:22", b.pub), ("h1:2222", a.pub)]) "pinned known hosts parse"
-  t.expect (hostPins pinned "h1:2222" == [pin, seed 11]) "pins for a host"
+  t.expect (hostPins pinned "h1:2222" == [pin, pinOf 11]) "pins for a host"
   t.expect (hostPins pinned "h2:22" == []) "no pin recorded"
-  t.expect (hostPins pinned "h3:22" == [seed 10]) "plain host pin"
+  t.expect (hostPins pinned "h3:22" == [pinOf 10]) "plain host pin"
   t.expect (hostPins pinned "h4:22" == []) "unknown host has no pin"
   t.expect (checkHost pinned "h1:2222" a.pub == .known) "pinned host known"
   t.expect (checkHost pinned "h3:22" a.pub == .changed [3]) "pinned host changed"

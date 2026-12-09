@@ -18,15 +18,15 @@ namespace Huh.QuicId
 
 open Cryptlib.Util.Bytes (ofVector)
 
-def signingSeed (hostSeed : ByteArray) : Vector UInt8 32 :=
-  Cryptlib.Primitives.Hash.Blake2s.hashKeyed hostSeed "huh/1 quic mldsa65".toUTF8
+def signingSeed (hostSeed : Seed) : Vector UInt8 32 :=
+  Cryptlib.Primitives.Hash.Blake2s.hashKeyed (ofVector hostSeed) "huh/1 quic mldsa65".toUTF8
 
-def publicKey (hostSeed : ByteArray) : ByteArray :=
+def publicKey (hostSeed : Seed) : ByteArray :=
   match LeanTLS.Handshake.Scheme.mldsa65.authKey (signingSeed hostSeed) with
   | .mldsa65 key => key
   | .ed25519 key => ofVector key
 
-def pin (hostSeed : ByteArray) : ByteArray :=
-  LeanTLS.KeySchedule.hash (LeanTLS.X509.mldsa65Spki (publicKey hostSeed))
+def pin (hostSeed : Seed) : Pin :=
+  LeanTLS.KeySchedule.H.hash (LeanTLS.X509.mldsa65Spki (publicKey hostSeed))
 
 end Huh.QuicId

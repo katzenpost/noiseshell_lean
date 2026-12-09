@@ -7,7 +7,7 @@ open Huh Uproar Std.Net
 
 namespace Tests.Quic
 
-def hostSeed : ByteArray := ByteArray.mk (Array.replicate 32 5)
+def hostSeed : Seed := Vector.replicate 32 5
 
 def loopback : SocketAddress := .v4 ⟨IPv4Addr.ofParts 127 0 0 1, 0⟩
 
@@ -23,14 +23,13 @@ def echo : IO (Huh.Quic.Server × UInt16) := do
 
 def identity (t : Suite) : IO Unit := do
   let pin := QuicId.pin hostSeed
-  t.expect (pin.size == 32) "pin size"
   t.expect (pin == QuicId.pin hostSeed) "pin is deterministic"
-  t.expect (pin != QuicId.pin (ByteArray.mk (Array.replicate 32 6))) "pins differ between hosts"
-  t.expect (Cryptlib.Util.Bytes.ofVector (QuicId.signingSeed hostSeed) != hostSeed) "signing seed is not the host seed"
+  t.expect (pin != QuicId.pin (Vector.replicate 32 6)) "pins differ between hosts"
+  t.expect (QuicId.signingSeed hostSeed != hostSeed) "signing seed is not the host seed"
   -- two certificates for the key, as each epoch reissues it, share the pin
   for _ in [0:2] do
     let cert ← LeanQUIC.UDP.epochCertificate (QuicId.signingSeed hostSeed) .mldsa65
-    t.expect (LeanQUIC.UDP.spkiPin cert == some pin) "the certificate's pin is the derived pin"
+    t.expect (LeanQUIC.UDP.spkiPin cert == some (Cryptlib.Util.Bytes.ofVector pin)) "the certificate's pin is the derived pin"
 
 def run : IO Nat := do
   let t ← Suite.new "quic"
@@ -67,7 +66,7 @@ def run : IO Nat := do
   l.close
 
   -- the client accepts no other identity
-  let r ← (Huh.Quic.connect addr [QuicId.pin (ByteArray.mk (Array.replicate 32 6))]).toBaseIO
+  let r ← (Huh.Quic.connect addr [QuicId.pin (Vector.replicate 32 6)]).toBaseIO
   t.expect (match r with | .error e => toString e == Huh.Quic.closeMessage (some (true, 298, "")) | _ => false)
     "wrong pin refused, and said so"
   srv.stop
@@ -85,15 +84,15 @@ def run : IO Nat := do
   t.expect (waited < 5000) s!"nothing listening, found in {waited} ms"
 
   -- whole sessions
-  let ck ← Tests.Loopback.keyOf "client"
-  let sk ← Tests.Loopback.keyOf "server"
+  let ck ← keyOf "client"
+  let sk ← keyOf "server"
   let cfg : Huh.Server.Config :=
     { hostKey := sk, hostSeed, authorized := [ck.pub], log := fun _ _ => pure () }
   let spawn : String → Huh.Server.Spawner := fun _ _ _ => do
     Tests.Server.fakeProc (← IO.mkRef #[]) [bytes "o1", bytes "o2"] [bytes "e1"] (.code 7)
   let live ← Huh.Server.Live.new
   let q ← Huh.Server.listenQuic live cfg loopback spawn (timeoutMs := 300)
-  let session (key : KeyPair) : IO (Except IO.Error UInt32 × ByteArray × ByteArray) := do
+  let session (key : Identity) : IO (Except IO.Error UInt32 × ByteArray × ByteArray) := do
     let (term, out, err) ← Tests.Client.fakeTerminal []
     let ccfg : Huh.Client.Config :=
       { key, verifyHost := fun k => pure (k == sk.pub), pty := none, cmd := some (b16 "x") }
@@ -104,7 +103,7 @@ def run : IO Nat := do
   let (r, out, err) ← session ck
   t.expect (r.toOption == some 7 && out == bytes "o1o2" && err == bytes "e1")
     s!"session over QUIC: {r.toOption} {out.size} {err.size}"
-  let (r, _, _) ← session (← Tests.Loopback.keyOf "stranger")
+  let (r, _, _) ← session (← keyOf "stranger")
   t.expect (!r.toBool) "unauthorized client refused"
   -- a silent client is dropped after the handshake deadline
   let silent ← Huh.Quic.dial "127.0.0.1" q.addr.port [pin]

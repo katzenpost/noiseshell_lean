@@ -25,8 +25,8 @@ structure Terminal where
   resized : IO (IO Unit)
 
 structure Config where
-  key : KeyPair
-  verifyHost : ByteArray → IO Bool
+  key : Identity
+  verifyHost : PublicKey → IO Bool
   pty : Option PtyReq
   cmd : Option Bytes16
 
@@ -76,9 +76,9 @@ partial def reader (frames : Frames) (term : Terminal) (rcv : Receiver .client) 
 /-- One connection: handshake, open the session, and return the remote exit code. -/
 def session (cfg : Config) (frames : Frames) (term : Terminal)
     (onEstablished : IO Unit := pure ()) : IO UInt32 := do
-  let est ← handshake true cfg.key frames.send frames.recv cfg.verifyHost
+  let est ← handshake .client cfg.key frames.send frames.recv cfg.verifyHost
   onEstablished
-  let (snd, rcv) := split est.transport
+  let (snd, rcv) := est.split
   let out : Outbox ← Std.CloseableChannel.Sync.new
   out.send (.open_ cfg.pty cfg.cmd)
   discard <| IO.asTask (prio := .dedicated) (pumpStdin term out)
@@ -98,7 +98,7 @@ def ask (question : String) : IO Bool := do
   return answer.trimAscii.toString == "yes"
 
 /-- Known key: accept. Different key: refuse. Unknown host: ask, and remember it hashed on yes. -/
-def verifyKnownHost (knownHosts : System.FilePath) (hostId : String) (pub : ByteArray) : IO Bool := do
+def verifyKnownHost (knownHosts : System.FilePath) (hostId : String) (pub : PublicKey) : IO Bool := do
   match checkHost (← readTextOrEmpty knownHosts) hostId pub with
   | .known => return true
   | .changed lines =>
@@ -111,7 +111,7 @@ def verifyKnownHost (knownHosts : System.FilePath) (hostId : String) (pub : Byte
     if yes then
       if let some dir := knownHosts.parent then IO.FS.createDirAll dir
       let h ← IO.FS.Handle.mk knownHosts .append
-      h.putStrLn (knownHostLine (← IO.getRandomBytes 32) hostId pub)
+      h.putStrLn (knownHostLine (← randomVector 32) hostId pub)
     return yes
 
 def realTerminal : IO Terminal := do
@@ -122,7 +122,7 @@ def realTerminal : IO Terminal := do
 
 /-- How to reach the server: QUIC, accepting it under one of the pins, or plain TCP. -/
 inductive Transport where
-  | quic (pins : List ByteArray)
+  | quic (pins : List Pin)
   | tcp
 
 /-- How far a connection got before it failed. -/

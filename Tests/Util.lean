@@ -1,4 +1,5 @@
 import Huh
+import Std.Sync.Channel
 
 open Huh Uproar
 
@@ -30,8 +31,6 @@ def Suite.finish (s : Suite) : IO Nat := do
 
 def bytes (s : String) : ByteArray := s.toUTF8
 
-def fixedKey (b : UInt8) : Vector UInt8 32 := Vector.replicate 32 b
-
 /-- Data for one message. -/
 def chunk' (b : ByteArray) : Chunk := (Chunk.ofBytes? b).get!
 
@@ -44,12 +43,33 @@ def b16' (b : ByteArray) : Bytes16 := (Bytes16.ofBytes? b).get!
 
 def b16 (s : String) : Bytes16 := b16' s.toUTF8
 
-/-- A sender for `s` and a receiver for its peer sharing a cipher key, without a handshake. -/
-def channel (s : Side) (interval : Nat := rekeyInterval) (key : UInt8 := 1) (recvInterval := interval) :
-    Sender s × Receiver s.peer :=
-  let cs := CipherState.init (fixedKey key)
-  ({ t := ⟨some cs, none, ByteArray.empty⟩, interval },
-   { t := ⟨none, some cs, ByteArray.empty⟩, interval := recvInterval })
+/-- The key pair derived from `label`. -/
+def keyOf (label : String) : IO Identity :=
+  IO.ofExcept ((Identity.ofSeed (Cryptlib.Primitives.Hash.Blake2s.hash label.toUTF8)).mapError IO.userError)
+
+abbrev Pipe := Std.CloseableChannel.Sync Frame
+
+/-- Side `s`'s handshake over `out` and `inp`, closing `out` when it ends either way. -/
+def party (s : Side) (out inp : Pipe) (key : Identity) (verify : PublicKey → IO Bool) :
+    IO (Task (Except IO.Error (Established s))) :=
+  IO.asTask (prio := .dedicated) do
+    try handshake s key (fun f => out.send f) inp.recv verify
+    finally out.close
+
+/-- Both ends of a handshake between `c` and `s`, run in memory. -/
+def establish (c s : Identity) : IO (Established .client × Established .server) := do
+  let c2s : Pipe ← Std.CloseableChannel.Sync.new
+  let s2c : Pipe ← Std.CloseableChannel.Sync.new
+  let server ← party .server s2c c2s s (fun _ => pure true)
+  let client ← party .client c2s s2c c (fun _ => pure true)
+  return (← IO.ofExcept (← IO.wait client), ← IO.ofExcept (← IO.wait server))
+
+/-- A sender for `s` and a receiver for its peer, from the two ends of one handshake. -/
+def channel (e : Established .client × Established .server) (s : Side) (interval : Nat := rekeyInterval)
+    (recvInterval : Nat := interval) : Sender s × Receiver s.peer :=
+  match s with
+  | .client => ((e.1.split interval).1, (e.2.split interval recvInterval).2)
+  | .server => ((e.2.split interval).1, (e.1.split interval recvInterval).2)
 
 def sealAll {s : Side} (snd : Sender s) (msgs : List (Msg s)) : IO (List Frame × Sender s) := do
   let mut snd := snd

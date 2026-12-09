@@ -19,8 +19,8 @@ def pair : IO (Net.Socket × Net.Socket) := do
   let c ← Net.dial "127.0.0.1" port
   return (c, ← accepted.block)
 
-def clientKey : IO KeyPair := Tests.Loopback.keyOf "client"
-def serverKey : IO KeyPair := Tests.Loopback.keyOf "server"
+def clientKey : IO Identity := keyOf "client"
+def serverKey : IO Identity := keyOf "server"
 
 /-- A whole client session with `cmd`: its result, stdout and stderr. -/
 def honestOn (port : UInt16) : IO (Except IO.Error UInt32 × ByteArray × ByteArray) := do
@@ -52,7 +52,7 @@ how long the shutdown took. -/
 def shutdownWith (fatal : List String) (graceMs : Nat) : IO (Except IO.Error UInt32 × Nat × Bool) := do
   let started ← IO.Promise.new
   let cfg : Huh.Server.Config :=
-    { hostKey := ← serverKey, authorized := [(← clientKey).pub], log := fun _ _ => pure () }
+    { hostKey := ← serverKey, hostSeed := Vector.replicate 32 5, authorized := [(← clientKey).pub], log := fun _ _ => pure () }
   let (srv, port) ← listener
   let live ← Huh.Server.Live.new
   discard <| IO.asTask (prio := .dedicated)
@@ -117,7 +117,7 @@ def run : IO Nat := do
   let sk ← serverKey
   let logs ← IO.mkRef (#[] : Array String)
   let cfg : Huh.Server.Config :=
-    { hostKey := sk, authorized := [ck.pub], log := fun _ m => logs.modify (·.push m) }
+    { hostKey := sk, hostSeed := Vector.replicate 32 5, authorized := [ck.pub], log := fun _ m => logs.modify (·.push m) }
   let spawn : String → Huh.Server.Spawner := fun _ _ _ => do
     Tests.Server.fakeProc (← IO.mkRef #[]) [bytes "o1", bytes "o2"] [bytes "e1"] (.code 7)
   let (srv, port) ← listener

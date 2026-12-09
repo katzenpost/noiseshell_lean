@@ -408,11 +408,11 @@ def bindAny (sock : Udp.Socket) : SocketAddress → IO Unit
 
 /-- Connect to `addr`, accepting the server only under one of `pins`, and open the session's
 stream. -/
-def connect (addr : SocketAddress) (pins : List ByteArray) : IO Link := do
+def connect (addr : SocketAddress) (pins : List Pin) : IO Link := do
   let sock ← Udp.Socket.new addr
   bindAny sock addr
   sock.connect addr
-  let tls : LeanTLS.Handshake.Client.Config := { alpn, transportParams := .empty, pins, schemes := [.mldsa65] }
+  let tls : LeanTLS.Handshake.Client.Config := { alpn, transportParams := .empty, pins := pins.map Cryptlib.Util.Bytes.ofVector, schemes := [.mldsa65] }
   let local_ ← randomBytes cidLength
   let c ← match Conn.newClient quicConfig tls (← randomSeed) local_ (← randomBytes cidLength) (← nowUs) with
     | .ok c => pure c
@@ -428,7 +428,7 @@ def connect (addr : SocketAddress) (pins : List ByteArray) : IO Link := do
   IO.ofExcept ((← IO.wait ready.result!).mapError IO.userError)
 
 /-- Connect to the first address of `host` that answers. -/
-def dial (host : String) (port : UInt16) (pins : List ByteArray) : IO Link := do
+def dial (host : String) (port : UInt16) (pins : List Pin) : IO Link := do
   -- getaddrinfo lists an address once per socket type
   let addrs := (← (DNS.getAddrInfo host (toString port)).block).toList.eraseDups
   let mut err := IO.userError s!"{host}: no addresses"
@@ -455,7 +455,7 @@ def Server.stop (s : Server) : BaseIO Unit := do
 /-- Serve on `addr` under the QUIC identity of `hostSeed`, running `onSession` for each session on
 its own task. A connection that opens no stream within `streamTimeoutMs` of the QUIC handshake
 is closed. -/
-def listen (addr : SocketAddress) (hostSeed : ByteArray) (onSession : Link → IO Unit)
+def listen (addr : SocketAddress) (hostSeed : Seed) (onSession : Link → IO Unit)
     (streamTimeoutMs : Nat := 10000) : IO Server := do
   let sock ← Udp.Socket.new addr
   sock.bind addr

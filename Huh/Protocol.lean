@@ -13,7 +13,11 @@ open Uproar
 
 def kem : KEMFn := ⟨Cryptlib.Primitives.KEM.kemMLKEMHedged768X25519, "MLKEM768HedgedX25519"⟩
 
-def protocol : Protocol := ⟨Patterns.pqXX, .kem kem kem, Suites.chaChaPoly, Suites.blake2s⟩
+/-- The handshake pattern. A name of its own, so that theorems about it need not mention the KEM,
+whose definition carries cryptlib's X25519 axiom. -/
+def pattern : HandshakePattern := Patterns.pqXX
+
+def protocol : Protocol := ⟨pattern, .kem kem kem, Suites.chaChaPoly, Suites.blake2s⟩
 
 def prologue : ByteArray := "huh/1".toUTF8
 

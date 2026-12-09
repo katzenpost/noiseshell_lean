@@ -1,26 +1,12 @@
 import Tests.Util
 import Tests.Secure
-import Std.Sync.Channel
 
 open Huh Uproar
 
 namespace Tests.Loopback
 
-abbrev Pipe := Std.CloseableChannel.Sync Frame
-
-def keyOf (label : String) : IO KeyPair :=
-  IO.ofExcept ((keyPairOfSeed (Cryptlib.Util.Bytes.ofVector (Cryptlib.Primitives.Hash.Blake2s.hash label.toUTF8))).mapError
-    IO.userError)
-
-/-- Runs `act` over the given pipes, closing its outgoing pipe when it finishes either way. -/
-def party (out : Pipe) (inp : Pipe) (initiator : Bool) (s : KeyPair) (verify : ByteArray → IO Bool) :
-    IO (Task (Except IO.Error Established)) :=
-  IO.asTask (prio := .dedicated) do
-    try handshake initiator s (fun b => out.send b) (inp.recv) verify
-    finally out.close
-
-def connect (verifyC verifyS : ByteArray → IO Bool) (c s : KeyPair) :
-    IO (Except IO.Error Established × Except IO.Error Established × Nat) := do
+def connect (verifyC verifyS : PublicKey → IO Bool) (c s : Identity) :
+    IO (Except IO.Error (Established .client) × Except IO.Error (Established .server) × Nat) := do
   let c2s : Pipe ← Std.CloseableChannel.Sync.new
   let s2c : Pipe ← Std.CloseableChannel.Sync.new
   let counted : Pipe ← Std.CloseableChannel.Sync.new
@@ -32,14 +18,12 @@ def connect (verifyC verifyS : ByteArray → IO Bool) (c s : KeyPair) :
       seen.modify (· + 1)
       counted.send b
     counted.close
-  let server ← party s2c counted false s verifyS
-  let client ← party c2s s2c true c verifyC
+  let server ← party .server s2c counted s verifyS
+  let client ← party .client c2s s2c c verifyC
   let rc ← IO.wait client
   let rs ← IO.wait server
   let _ ← IO.wait relay
   return (rc, rs, ← seen.get)
-
-def flipLast (f : Frame) : Frame := Tests.Secure.flipLast f
 
 def run : IO Nat := do
   let c ← keyOf "client"
@@ -52,14 +36,14 @@ def run : IO Nat := do
     | IO.println "  FAIL honest handshake"; return 1
   failed := failed + (← check (ec.remoteStatic == s.pub && es.remoteStatic == c.pub) "remote statics")
   failed := failed + (← check (ec.transport.handshakeHash == es.transport.handshakeHash) "handshake hash")
-  let (cs, cr) : Sender .client × Receiver .client := split ec.transport
-  let (ss, sr) : Sender .server × Receiver .server := split es.transport
+  let (cs, cr) := ec.split
+  let (ss, sr) := es.split
   let m := Msg.stdin (chunk "hello")
   let (ct, _) ← IO.ofExcept ((cs.seal m).mapError IO.userError)
   match sr.open ct with
   | .ok (m', _) => failed := failed + (← check (m'.encode == m.encode) "client to server")
   | .error e => failed := failed + (← check false s!"client to server: {e}")
-  failed := failed + (← check (sr.open (flipLast ct)).toBool.not "tampered message accepted")
+  failed := failed + (← check (sr.open (Tests.Secure.flipLast ct)).toBool.not "tampered message accepted")
   let (ct, _) ← IO.ofExcept ((ss.seal (.exit (.code 7))).mapError IO.userError)
   failed := failed + (← check (cr.open ct).toBool "server to client")
   -- unauthorized client: server refuses after message 3 and never sends message 4
