@@ -1,4 +1,4 @@
-import Huh
+import Tests.Util
 import Std.Sync.Channel
 
 open Huh Uproar
@@ -51,9 +51,9 @@ def run : IO Nat := do
     | IO.println "  FAIL honest handshake"; return 1
   failed := failed + (← check (ec.remoteStatic == s.pub && es.remoteStatic == c.pub) "remote statics")
   failed := failed + (← check (ec.transport.handshakeHash == es.transport.handshakeHash) "handshake hash")
-  let (cs, cr) := split ec.transport
-  let (ss, sr) := split es.transport
-  let m := Msg.stdin "hello".toUTF8
+  let (cs, cr) : Sender .client × Receiver .client := split ec.transport
+  let (ss, sr) : Sender .server × Receiver .server := split es.transport
+  let m := Msg.stdin (chunk "hello")
   let (ct, _) ← IO.ofExcept ((cs.seal m).mapError IO.userError)
   match sr.open ct with
   | .ok (m', _) => failed := failed + (← check (m'.encode == m.encode) "client to server")

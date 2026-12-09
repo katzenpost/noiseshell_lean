@@ -27,7 +27,7 @@ def honestOn (port : UInt16) : IO (Except IO.Error UInt32 × ByteArray × ByteAr
   let sk ← serverKey
   let (term, out, err) ← Tests.Client.fakeTerminal []
   let ccfg : Huh.Client.Config :=
-    { key := ← clientKey, verifyHost := fun k => pure (k == sk.pub), pty := none, cmd := some (bytes "x") }
+    { key := ← clientKey, verifyHost := fun k => pure (k == sk.pub), pty := none, cmd := some (b16 "x") }
   let r ← (do Huh.Client.session ccfg (Net.frames (← Net.dial "127.0.0.1" port)) term).toBaseIO
   return (r, ← out.get, ← err.get)
 
@@ -43,7 +43,7 @@ def signalledProc (fatal : List String) (started : IO.Promise Unit) : IO Huh.Ser
     pty := false, write := fun _ => pure (), closeStdin := pure (), resize := fun _ _ => pure ()
     signal := fun n => do
       if fatal.contains n then
-        unless ← dead.swap true do exited.resolve (.signal n.toUTF8)
+        unless ← dead.swap true do exited.resolve (.signal (b16 n))
     readStdout := pure ByteArray.empty, readStderr := none
     wait := IO.wait exited.result! }
 

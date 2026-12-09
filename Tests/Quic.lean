@@ -96,7 +96,7 @@ def run : IO Nat := do
   let session (key : KeyPair) : IO (Except IO.Error UInt32 × ByteArray × ByteArray) := do
     let (term, out, err) ← Tests.Client.fakeTerminal []
     let ccfg : Huh.Client.Config :=
-      { key, verifyHost := fun k => pure (k == sk.pub), pty := none, cmd := some (bytes "x") }
+      { key, verifyHost := fun k => pure (k == sk.pub), pty := none, cmd := some (b16 "x") }
     let l ← Huh.Quic.dial "127.0.0.1" q.addr.port [pin]
     let r ← (Huh.Client.session ccfg l.frames term).toBaseIO
     l.close

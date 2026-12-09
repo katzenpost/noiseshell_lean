@@ -51,7 +51,7 @@ structure Proc where
   readStderr : Option (IO ByteArray)
   wait : IO ExitStatus
 
-abbrev Spawner := Option PtyReq → Option ByteArray → IO Proc
+abbrev Spawner := Option PtyReq → Option Bytes16 → IO Proc
 
 structure Config where
   hostKey : KeyPair
@@ -60,17 +60,17 @@ structure Config where
   authorized : List ByteArray
   log : UInt32 → String → IO Unit
 
-abbrev Outbox := Std.CloseableChannel.Sync Msg
+abbrev Outbox := Std.CloseableChannel.Sync (Msg .server)
 
 /-- Forward a child's output until end of stream. -/
-partial def pump (read : IO ByteArray) (wrap : ByteArray → Msg) (out : Outbox) : IO Unit := do
+partial def pump (read : IO ByteArray) (wrap : Chunk → Msg .server) (out : Outbox) : IO Unit := do
   let b ← read
   if b.size == 0 then return
-  out.send (wrap b)
+  for c in Chunk.split b do out.send (wrap c)
   pump read wrap out
 
 /-- Seal and send messages until `exit` has been sent. -/
-partial def writer (frames : Frames) (snd : Sender) (out : Outbox) : IO Unit := do
+partial def writer (frames : Frames) (snd : Sender .server) (out : Outbox) : IO Unit := do
   let some m ← out.recv | throw (IO.userError "outbox closed before exit")
   let (ct, snd) ← IO.ofExcept ((snd.seal m).mapError IO.userError)
   frames.send ct
@@ -86,37 +86,48 @@ def finish (p : Proc) (out : Outbox) : IO Unit := do
   for t in readers do let _ ← IO.wait t
   out.send (.exit status)
 
-def act (p : Proc) : Action → IO Unit
-  | .stdin d => p.write d
+/-- The server's side of a session in phase `p`: a child exists exactly once it is running. -/
+inductive State : Phase → Type where
+  | awaiting : State .awaitOpen
+  | running {pty stdinOpen : Bool} (proc : Proc) : State (.running pty stdinOpen)
+
+def State.proc? {p : Phase} : State p → Option Proc
+  | .awaiting => none
+  | .running proc => some proc
+
+/-- Carry out what a running child is asked. Failures are the child's, not the session's. -/
+def act {pty stdinOpen : Bool} {q : Phase} (p : Proc) : Action (.running pty stdinOpen) q → IO Unit
+  | .stdin d => p.write d.bytes
   | .closeStdin => p.closeStdin
   | .resize r c => p.resize r c
-  | .signal n => match String.fromUTF8? n with
+  | .signal n => match String.fromUTF8? n.bytes with
     | some n => p.signal n
     | none => pure ()
-  | .spawn .. => pure ()
+
+/-- The session after `a`: spawning the child on `open_`, else acting on it. -/
+def State.apply {p q : Phase} (spawn : Spawner) (out : Outbox) : State p → Action p q → IO (State q)
+  | .awaiting, .spawn pty cmd => do
+    let proc ← spawn pty cmd
+    discard <| IO.asTask (prio := .dedicated) (finish proc out)
+    pure (.running proc)
+  | .running proc, a@(.stdin _) | .running proc, a@.closeStdin | .running proc, a@(.resize ..)
+  | .running proc, a@(.signal _) => do
+    try act proc a catch _ => pure ()
+    pure (.running proc)
 
 /-- Handle client messages until the connection ends. Ending is an error unless `exit` has gone
 out, in which case the client hanging up is expected. -/
-partial def reader (frames : Frames) (rcv : Receiver) (phase : Phase) (proc : Option Proc)
+partial def reader {p : Phase} (frames : Frames) (rcv : Receiver .server) (st : State p)
     (spawn : Spawner) (out : Outbox) : IO Unit := do
   let hangup {α} (why : String) : IO α := do
-    if let some p := proc then try p.signal "HUP" catch _ => pure ()
+    if let some proc := st.proc? then try proc.signal "HUP" catch _ => pure ()
     throw (IO.userError why)
   let some ct ← frames.recv | hangup "client closed the connection"
   let (m, rcv) ← match rcv.open ct with
     | .ok r => pure r
     | .error e => hangup s!"open: {e}"
-  let some (phase, a) := step phase m | hangup "protocol violation"
-  let proc ← match a, proc with
-    | .spawn pty cmd, none => do
-      let p ← spawn pty cmd
-      discard <| IO.asTask (prio := .dedicated) (finish p out)
-      pure p
-    | a, some p => do
-      try act p a catch _ => pure ()
-      pure p
-    | _, none => hangup "protocol violation"
-  reader frames rcv phase (some proc) spawn out
+  let some ⟨_, a⟩ := step p m | hangup "protocol violation"
+  reader frames rcv (← st.apply spawn out a) spawn out
 
 /-- One connection: handshake, then serve the session until the exit status is sent. The
 handshake reads with `handshakeRecv`, which can give up early. -/
@@ -127,7 +138,7 @@ def session (cfg : Config) (peer : String) (frames : Frames) (spawn : Spawner)
   cfg.log logInfo s!"{peer}: accepted {fingerprint est.remoteStatic}"
   let (snd, rcv) := split est.transport
   let out : Outbox ← Std.CloseableChannel.Sync.new
-  raceFailures (writer frames snd out) (reader frames rcv .awaitOpen none spawn out)
+  raceFailures (writer frames snd out) (reader frames rcv .awaiting spawn out)
 
 /-! ## Real processes -/
 
@@ -142,7 +153,7 @@ def account : IO (String × String × String) := do
   | _, _, _ => FFI.getpw
 
 def exitStatus (code : UInt32) (sig : String) : ExitStatus :=
-  if sig.isEmpty then .code code.toUInt8 else .signal sig.toUTF8
+  if sig.isEmpty then .code code.toUInt8 else .signal (.clip sig.toUTF8)
 
 def spawnReal (peer : String) : Spawner := fun pty cmd => do
   let (user, home, shell) ← account
@@ -150,7 +161,7 @@ def spawnReal (peer : String) : Spawner := fun pty cmd => do
   let argv ← match cmd with
     | none => pure #["-" ++ name]
     | some c => do
-      let some c := text c | throw (IO.userError "command is not text")
+      let some c := text c.bytes | throw (IO.userError "command is not text")
       pure #[name, "-c", c]
   let envp := #[s!"HOME={home}", s!"USER={user}", s!"LOGNAME={user}", s!"SHELL={shell}",
     "PATH=/usr/local/bin:/usr/bin:/bin", s!"HUH_CLIENT={peer}"]
@@ -158,7 +169,7 @@ def spawnReal (peer : String) : Spawner := fun pty cmd => do
   let wait (pid : UInt32) : IO ExitStatus := do let (c, s) ← FFI.wait pid; pure (exitStatus c s)
   match pty with
   | some p =>
-    let term := (text p.term).getD "dumb"
+    let term := (text p.term.bytes).getD "dumb"
     let (pid, m) ← FFI.spawnPty shell argv (envp.push s!"TERM={term}") home p.rows p.cols
     return { pty := true, write := FFI.write m, closeStdin := FFI.write m ⟨#[4]⟩,
              resize := FFI.ptyResize m, signal := signal pid,

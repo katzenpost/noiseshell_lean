@@ -28,9 +28,9 @@ structure Config where
   key : KeyPair
   verifyHost : ByteArray → IO Bool
   pty : Option PtyReq
-  cmd : Option ByteArray
+  cmd : Option Bytes16
 
-abbrev Outbox := Std.CloseableChannel.Sync Msg
+abbrev Outbox := Std.CloseableChannel.Sync (Msg .client)
 
 def signalNumber (name : String) : UInt32 :=
   match name with
@@ -40,9 +40,9 @@ def signalNumber (name : String) : UInt32 :=
 
 def exitCode : ExitStatus → UInt32
   | .code c => c.toUInt32
-  | .signal n => 128 + signalNumber ((String.fromUTF8? n).getD "")
+  | .signal n => 128 + signalNumber ((String.fromUTF8? n.bytes).getD "")
 
-partial def writer (frames : Frames) (snd : Sender) (out : Outbox) : IO Unit := do
+partial def writer (frames : Frames) (snd : Sender .client) (out : Outbox) : IO Unit := do
   let some m ← out.recv | return
   let (ct, snd) ← IO.ofExcept ((snd.seal m).mapError IO.userError)
   frames.send ct
@@ -51,7 +51,7 @@ partial def writer (frames : Frames) (snd : Sender) (out : Outbox) : IO Unit := 
 partial def pumpStdin (term : Terminal) (out : Outbox) : IO Unit := do
   let b ← try term.readStdin catch _ => pure ByteArray.empty
   if b.size == 0 then out.send .stdinEof; return
-  out.send (.stdin b)
+  for c in Chunk.split b do out.send (.stdin c)
   pumpStdin term out
 
 /-- Arms the next wait before reading the size, so a change in between is not missed. -/
@@ -62,16 +62,16 @@ partial def watchSize (term : Terminal) (out : Outbox) (last : UInt16 × UInt16)
   next
   watchSize term out now
 
-partial def reader (frames : Frames) (term : Terminal) (rcv : Receiver) (phase : Phase) :
-    IO UInt32 := do
+/-- Handle server messages until `exit`, and return its code. -/
+partial def reader (frames : Frames) (term : Terminal) (rcv : Receiver .client) : IO UInt32 := do
   let some ct ← frames.recv | throw (IO.userError "connection closed")
   let (m, rcv) ← IO.ofExcept ((rcv.open ct).mapError IO.userError)
-  let some (phase, a) := step phase m | throw (IO.userError "protocol violation")
-  match a with
-  | .stdout d => term.writeStdout d
-  | .stderr d => term.writeStderr d
-  | .exit s => return exitCode s
-  reader frames term rcv phase
+  match step .running m with
+  | some ⟨_, .stdout d⟩ => term.writeStdout d.bytes
+  | some ⟨_, .stderr d⟩ => term.writeStderr d.bytes
+  | some ⟨_, .exit s⟩ => return exitCode s
+  | none => throw (IO.userError "protocol violation")
+  reader frames term rcv
 
 /-- One connection: handshake, open the session, and return the remote exit code. -/
 def session (cfg : Config) (frames : Frames) (term : Terminal)
@@ -84,7 +84,7 @@ def session (cfg : Config) (frames : Frames) (term : Terminal)
   discard <| IO.asTask (prio := .dedicated) (pumpStdin term out)
   if let some p := cfg.pty then
     discard <| IO.asTask (prio := .dedicated) (watchSize term out (p.rows, p.cols))
-  let code ← raceFailures (reader frames term rcv .running) (writer frames snd out)
+  let code ← raceFailures (reader frames term rcv) (writer frames snd out)
   out.close
   return code
 

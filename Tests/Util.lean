@@ -32,20 +32,29 @@ def bytes (s : String) : ByteArray := s.toUTF8
 
 def fixedKey (b : UInt8) : Vector UInt8 32 := Vector.replicate 32 b
 
-/-- A sender and receiver sharing a cipher key, without a handshake. -/
-def channel (interval : Nat := rekeyInterval) (key : UInt8 := 1) (recvInterval := interval) :
-    Sender × Receiver :=
+/-- Data for one message. -/
+def chunk' (b : ByteArray) : Chunk := (Chunk.ofBytes? b).get!
+
+def chunk (s : String) : Chunk := chunk' s.toUTF8
+
+def b16' (b : ByteArray) : Bytes16 := (Bytes16.ofBytes? b).get!
+
+def b16 (s : String) : Bytes16 := b16' s.toUTF8
+
+/-- A sender for `s` and a receiver for its peer sharing a cipher key, without a handshake. -/
+def channel (s : Side) (interval : Nat := rekeyInterval) (key : UInt8 := 1) (recvInterval := interval) :
+    Sender s × Receiver s.peer :=
   let cs := CipherState.init (fixedKey key)
   ({ t := ⟨some cs, none, ByteArray.empty⟩, interval },
    { t := ⟨none, some cs, ByteArray.empty⟩, interval := recvInterval })
 
-def sealAll (snd : Sender) (msgs : List Msg) : IO (List ByteArray × Sender) := do
+def sealAll {s : Side} (snd : Sender s) (msgs : List (Msg s)) : IO (List ByteArray × Sender s) := do
   let mut snd := snd
   let mut out := #[]
   for m in msgs do
-    let (ct, s) ← IO.ofExcept ((snd.seal m).mapError IO.userError)
+    let (ct, next) ← IO.ofExcept ((snd.seal m).mapError IO.userError)
     out := out.push ct
-    snd := s
+    snd := next
   return (out.toList, snd)
 
 /-- Frames that replay `incoming` and record what is sent. -/
@@ -59,13 +68,13 @@ def scriptedFrames (incoming : List ByteArray) : IO (Frames × IO.Ref (Array Byt
   return (⟨fun b => sent.modify (·.push b), recv⟩, sent)
 
 /-- Everything currently queued in an outbox. -/
-partial def drain (out : Std.CloseableChannel.Sync Msg) (acc : Array Msg := #[]) : IO (Array Msg) := do
+partial def drain {α : Type} (out : Std.CloseableChannel.Sync α) (acc : Array α := #[]) : IO (Array α) := do
   match ← out.tryRecv with
   | some m => drain out (acc.push m)
   | none => return acc
 
-def Msg.same (a b : Msg) : Bool := a.encode == b.encode
+def Msg.same {s : Side} (a b : Msg s) : Bool := a.encode == b.encode
 
-def sameMsgs (a b : List Msg) : Bool := a.length == b.length && (a.zip b).all fun (x, y) => Msg.same x y
+def sameMsgs {s : Side} (a b : List (Msg s)) : Bool := a.length == b.length && (a.zip b).all fun (x, y) => Msg.same x y
 
 end Tests
