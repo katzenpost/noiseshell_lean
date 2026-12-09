@@ -9,6 +9,8 @@ import Tests.FFI
 import Tests.Loopback
 import Tests.Net
 import Tests.Quic
+import Tests.Rejects
+import Tests.Axioms
 
 open Huh Uproar
 
