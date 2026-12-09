@@ -45,7 +45,4 @@ def Receiver.open (rcv : Receiver) (ct : ByteArray) : Except String (Msg × Rece
   let t := if count % rcv.interval == 0 then t.rekeyRecv protocol.cipher else t
   return (m, { rcv with t, count })
 
-/-- The most data one `stdin`, `stdout` or `stderr` message carries. -/
-def maxData : Nat := maxPayload - 1
-
 end Huh

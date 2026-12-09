@@ -23,6 +23,20 @@ def rekeyInterval : Nat := 2 ^ 20
 /-- The largest session message that fits in one transport message. -/
 def maxPayload : Nat := maxMessageLen - 16
 
+/-- The most data one `stdin`, `stdout` or `stderr` message carries. -/
+def maxData : Nat := maxPayload - 1
+
+/-- The two ends of a session: the client starts the handshake and the server answers. -/
+inductive Side where
+  | client
+  | server
+  deriving DecidableEq, Repr
+
+/-- The other end. -/
+def Side.peer : Side → Side
+  | .client => .server
+  | .server => .client
+
 def handshakeTimeoutMs : UInt32 := 30000
 
 end Huh
