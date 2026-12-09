@@ -1,11 +1,12 @@
 import Tests.Util
+import Tests.Secure
 import Std.Sync.Channel
 
 open Huh Uproar
 
 namespace Tests.Loopback
 
-abbrev Pipe := Std.CloseableChannel.Sync ByteArray
+abbrev Pipe := Std.CloseableChannel.Sync Frame
 
 def keyOf (label : String) : IO KeyPair :=
   IO.ofExcept ((keyPairOfSeed (Cryptlib.Util.Bytes.ofVector (Cryptlib.Primitives.Hash.Blake2s.hash label.toUTF8))).mapError
@@ -38,7 +39,7 @@ def connect (verifyC verifyS : ByteArray → IO Bool) (c s : KeyPair) :
   let _ ← IO.wait relay
   return (rc, rs, ← seen.get)
 
-def flipLast (b : ByteArray) : ByteArray := b.set! (b.size - 1) (b.get! (b.size - 1) ^^^ 1)
+def flipLast (f : Frame) : Frame := Tests.Secure.flipLast f
 
 def run : IO Nat := do
   let c ← keyOf "client"

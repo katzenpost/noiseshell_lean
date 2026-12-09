@@ -5,6 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 import Huh.Protocol
 import Huh.Msg
+import Huh.Frame
 import Uproar.Transport
 
 /-! # Sealing and opening session messages
@@ -34,16 +35,17 @@ def split (t : TransportState) (interval : Nat := rekeyInterval) : Sender s × R
 
 /-- `m`, encrypted. The one length a message's type does not bound is its total, which an
 `open_` with a long terminal name and command could take past `maxPayload`. -/
-def Sender.seal (snd : Sender s) (m : Msg s) : Except String (ByteArray × Sender s) := do
+def Sender.seal (snd : Sender s) (m : Msg s) : Except String (Frame × Sender s) := do
   let pt := m.encode
   if pt.size > maxPayload then throw "message too long"
   let (ct, t) ← (snd.t.writeMessage protocol.cipher pt).mapError reprStr
   let count := snd.count + 1
   let t := if count % snd.interval == 0 then t.rekeySend protocol.cipher else t
-  return (ct, { snd with t, count })
+  let some f := Frame.ofBytes? ct | throw "message too long"
+  return (f, { snd with t, count })
 
-def Receiver.open (rcv : Receiver s) (ct : ByteArray) : Except String (Msg s.peer × Receiver s) := do
-  let (pt, t) ← (rcv.t.readMessage protocol.cipher ct).mapError reprStr
+def Receiver.open (rcv : Receiver s) (ct : Frame) : Except String (Msg s.peer × Receiver s) := do
+  let (pt, t) ← (rcv.t.readMessage protocol.cipher ct.bytes).mapError reprStr
   let some m := Msg.decode s.peer pt | throw "malformed message"
   let count := rcv.count + 1
   let t := if count % rcv.interval == 0 then t.rekeyRecv protocol.cipher else t

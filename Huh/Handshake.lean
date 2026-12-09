@@ -4,6 +4,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 -/
 
 import Huh.Protocol
+import Huh.Frame
 import Uproar.Transport
 import Uproar.IO
 
@@ -22,19 +23,20 @@ structure Established where
 
 /-- `verify` sees the peer's static key as soon as it arrives, before this party sends anything
 more: after message 2 for the client and message 3 for the server. -/
-def handshake (initiator : Bool) (s : KeyPair) (send : ByteArray → IO Unit)
-    (recv : IO (Option ByteArray)) (verify : ByteArray → IO Bool) : IO Established := do
+def handshake (initiator : Bool) (s : KeyPair) (send : Frame → IO Unit)
+    (recv : IO (Option Frame)) (verify : ByteArray → IO Bool) : IO Established := do
   let mut st ← liftNoise (HandshakeState.initialize protocol
     { initiator, prologue, s := some s, seeds := ← randomSeeds })
   while !HandshakeState.isFinished protocol st do
     if protocol.pattern.initiatorSends st.msgIndex == initiator then
       let (msg, st') ← liftNoise (HandshakeState.writeMessage protocol st ByteArray.empty)
-      send msg
+      let some f := Frame.ofBytes? msg | throw (IO.userError "noise: message too long")
+      send f
       st := st'
     else
       let some msg ← recv | throw (IO.userError "connection closed during handshake")
       let known := st.rs.isSome
-      let (payload, st') ← liftNoise (HandshakeState.readMessage protocol st msg)
+      let (payload, st') ← liftNoise (HandshakeState.readMessage protocol st msg.bytes)
       if payload.size != 0 then throw (IO.userError "unexpected handshake payload")
       st := st'
       if let (false, some rs) := (known, st.rs) then

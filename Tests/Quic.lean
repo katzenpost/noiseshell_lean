@@ -43,17 +43,17 @@ def run : IO Nat := do
   let l ← Huh.Quic.connect addr [pin]
   let fs := l.frames
   let big := ByteArray.mk (Array.replicate maxMessageLen 9)
-  for f in [bytes "abc", ByteArray.empty, big] do fs.send f
-  t.expect ((← fs.recv) == some (bytes "abc")) "first frame"
-  t.expect ((← fs.recv) == some ByteArray.empty) "empty frame"
-  t.expect ((← fs.recv) == some big) "largest frame"
+  for f in [bytes "abc", ByteArray.empty, big] do fs.send (frame f)
+  t.expect ((← fs.recv).map (·.bytes) == some (bytes "abc")) "first frame"
+  t.expect ((← fs.recv).map (·.bytes) == some ByteArray.empty) "empty frame"
+  t.expect ((← fs.recv).map (·.bytes) == some big) "largest frame"
   -- 4 MiB each way, more than the windows, with the client sending and receiving at once
   let chunk := ByteArray.mk (Array.ofFn (n := 32768) fun i => i.val.toUInt8)
   let start ← IO.monoMsNow
-  let sender ← IO.asTask (prio := .dedicated) do for _ in [0:128] do fs.send chunk
+  let sender ← IO.asTask (prio := .dedicated) do for _ in [0:128] do fs.send (frame chunk)
   let mut got := 0
   for _ in [0:128] do
-    if (← fs.recv) == some chunk then got := got + 1
+    if (← fs.recv).map (·.bytes) == some chunk then got := got + 1
   discard <| IO.wait sender
   t.expect (got == 128) s!"4 MiB echoed: {got} of 128 frames, {(← IO.monoMsNow) - start} ms"
   l.finish
@@ -62,8 +62,8 @@ def run : IO Nat := do
 
   -- dial by name
   let l ← Huh.Quic.dial "127.0.0.1" port [pin]
-  l.frames.send (bytes "x")
-  t.expect ((← l.frames.recv) == some (bytes "x")) "dial by name"
+  l.frames.send (frame (bytes "x"))
+  t.expect ((← l.frames.recv).map (·.bytes) == some (bytes "x")) "dial by name"
   l.close
 
   -- the client accepts no other identity

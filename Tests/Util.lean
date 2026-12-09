@@ -37,6 +37,9 @@ def chunk' (b : ByteArray) : Chunk := (Chunk.ofBytes? b).get!
 
 def chunk (s : String) : Chunk := chunk' s.toUTF8
 
+/-- `b` as a frame. -/
+def frame (b : ByteArray) : Frame := (Frame.ofBytes? b).get!
+
 def b16' (b : ByteArray) : Bytes16 := (Bytes16.ofBytes? b).get!
 
 def b16 (s : String) : Bytes16 := b16' s.toUTF8
@@ -48,7 +51,7 @@ def channel (s : Side) (interval : Nat := rekeyInterval) (key : UInt8 := 1) (rec
   ({ t := ⟨some cs, none, ByteArray.empty⟩, interval },
    { t := ⟨none, some cs, ByteArray.empty⟩, interval := recvInterval })
 
-def sealAll {s : Side} (snd : Sender s) (msgs : List (Msg s)) : IO (List ByteArray × Sender s) := do
+def sealAll {s : Side} (snd : Sender s) (msgs : List (Msg s)) : IO (List Frame × Sender s) := do
   let mut snd := snd
   let mut out := #[]
   for m in msgs do
@@ -58,7 +61,7 @@ def sealAll {s : Side} (snd : Sender s) (msgs : List (Msg s)) : IO (List ByteArr
   return (out.toList, snd)
 
 /-- Frames that replay `incoming` and record what is sent. -/
-def scriptedFrames (incoming : List ByteArray) : IO (Frames × IO.Ref (Array ByteArray)) := do
+def scriptedFrames (incoming : List Frame) : IO (Frames × IO.Ref (Array Frame)) := do
   let pending ← IO.mkRef incoming
   let sent ← IO.mkRef #[]
   let recv := do

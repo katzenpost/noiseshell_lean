@@ -74,8 +74,8 @@ def Link.new (kick : CloseableChannel Unit) (peer : String) : IO Link :=
 def Link.nudge (l : Link) : BaseIO Unit := discard <| l.kick.trySend ()
 
 /-- Queue a frame; waits while the stream has `sendWindow` bytes unacknowledged. -/
-def Link.send (l : Link) (frame : ByteArray) : IO Unit := do
-  let t ← l.out.send (← encodeFrame frame)
+def Link.send (l : Link) (f : Frame) : IO Unit := do
+  let t ← l.out.send f.encode
   l.nudge
   if let Except.error _ ← IO.wait t then throw (IO.userError ((← l.lost.get).getD "connection closed"))
 

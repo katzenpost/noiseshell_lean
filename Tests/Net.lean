@@ -90,15 +90,15 @@ def run : IO Nat := do
   -- frames over a real socket
   let (c, s) ← pair
   let big := ByteArray.mk (Array.replicate maxMessageLen 9)
-  for f in [bytes "abc", ByteArray.empty, big] do Net.send c f
+  for f in [bytes "abc", ByteArray.empty, big] do Net.send c (frame f)
   -- one frame a byte at a time
   for b in [0, 2, 104, 105] do c.send (ByteArray.mk #[b]) |>.block
   c.shutdown.block
   let fs := Net.frames s
-  t.expect ((← fs.recv) == some (bytes "abc")) "first frame"
-  t.expect ((← fs.recv) == some ByteArray.empty) "empty frame"
-  t.expect ((← fs.recv) == some big) "largest frame"
-  t.expect ((← fs.recv) == some (bytes "hi")) "frame sent a byte at a time"
+  t.expect ((← fs.recv).map (·.bytes) == some (bytes "abc")) "first frame"
+  t.expect ((← fs.recv).map (·.bytes) == some ByteArray.empty) "empty frame"
+  t.expect ((← fs.recv).map (·.bytes) == some big) "largest frame"
+  t.expect ((← fs.recv).map (·.bytes) == some (bytes "hi")) "frame sent a byte at a time"
   t.expect ((← fs.recv) == none) "end of stream"
   let (c, s) ← pair
   c.send (ByteArray.mk #[0, 5, 1, 2]) |>.block
@@ -140,7 +140,7 @@ def run : IO Nat := do
   -- a client sending garbage fails alone; a concurrent honest session still succeeds
   let bad ← Net.dial "127.0.0.1" port
   let honestTask ← IO.asTask (prio := .dedicated) honest
-  Net.send bad (bytes "not a handshake message")
+  Net.send bad (frame (bytes "not a handshake message"))
   let (r, out, _) ← IO.ofExcept (← IO.wait honestTask)
   t.expect (r.toOption == some 7 && out == bytes "o1o2") "honest session next to a bad client"
   t.expect ((← (bad.recv? 16).block) == none) "bad client disconnected"

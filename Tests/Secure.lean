@@ -4,7 +4,7 @@ open Huh Uproar
 
 namespace Tests.Secure
 
-def openAll {s : Side} (rcv : Receiver s) (cts : List ByteArray) : Except String (List (Msg s.peer)) := do
+def openAll {s : Side} (rcv : Receiver s) (cts : List Frame) : Except String (List (Msg s.peer)) := do
   let mut rcv := rcv
   let mut out := #[]
   for ct in cts do
@@ -15,7 +15,8 @@ def openAll {s : Side} (rcv : Receiver s) (cts : List ByteArray) : Except String
 
 def msgs (n : Nat) : List (Msg .server) := (List.range n).map fun i => .stdout (chunk s!"message {i}")
 
-def flipLast (b : ByteArray) : ByteArray := b.set! (b.size - 1) (b.get! (b.size - 1) ^^^ 1)
+def flipLast (f : Frame) : Frame :=
+  frame (f.bytes.set! (f.bytes.size - 1) (f.bytes.get! (f.bytes.size - 1) ^^^ 1))
 
 def run : IO Nat := do
   let t ← Suite.new "secure"
@@ -45,7 +46,7 @@ def run : IO Nat := do
   let big := b16' (ByteArray.mk (Array.replicate 65535 65))
   t.expect (!(csnd.seal (.open_ (some ⟨big, 1, 1⟩) (some big))).toBool) "open too long for one message"
   let (ct, _) ← IO.ofExcept ((snd.t.writeMessage protocol.cipher (ByteArray.mk #[0])).mapError (IO.userError ∘ reprStr))
-  t.expect (!(rcv.open ct).toBool) "authentic but undecodable payload"
+  t.expect (!(rcv.open (frame ct)).toBool) "authentic but undecodable payload"
   t.finish
 
 end Tests.Secure

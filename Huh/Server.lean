@@ -132,7 +132,7 @@ partial def reader {p : Phase} (frames : Frames) (rcv : Receiver .server) (st : 
 /-- One connection: handshake, then serve the session until the exit status is sent. The
 handshake reads with `handshakeRecv`, which can give up early. -/
 def session (cfg : Config) (peer : String) (frames : Frames) (spawn : Spawner)
-    (handshakeRecv : IO (Option ByteArray) := frames.recv) : IO Unit := do
+    (handshakeRecv : IO (Option Frame) := frames.recv) : IO Unit := do
   let est ← handshake false cfg.hostKey frames.send handshakeRecv
     (fun k => pure (cfg.authorized.contains k))
   cfg.log logInfo s!"{peer}: accepted {fingerprint est.remoteStatic}"
