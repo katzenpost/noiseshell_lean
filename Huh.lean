@@ -1,6 +1,8 @@
 import Huh.Protocol
 import Huh.Msg
 import Huh.Msg.Proofs
+import Huh.Bytes
+import Huh.Codec
 import Huh.Session
 import Huh.Frame
 import Huh.Handshake

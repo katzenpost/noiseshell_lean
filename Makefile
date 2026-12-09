@@ -11,6 +11,7 @@ all: build
 build:
 	$(LAKE) build --log-level=warning Huh huh huhd huh-keygen huh-test huh-pty-test
 
+# Building huh-test also checks Tests/Rejects.lean and Tests/Axioms.lean.
 test: build
 	$(BIN)/huh-test
 

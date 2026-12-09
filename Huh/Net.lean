@@ -27,8 +27,8 @@ def recvChunkBefore (c : Socket) (deadline : CancellationToken) (n : USize) : IO
     .case (c.recvSelector n.toUInt64) fun r => pure (r.getD .empty),
     .case deadline.selector fun _ => throw (IO.userError "handshake timed out")]).block
 
-def send (c : Socket) (frame : ByteArray) : IO Unit := do
-  (c.send (← encodeFrame frame)).block
+def send (c : Socket) (f : Frame) : IO Unit :=
+  (c.send f.encode).block
 
 def frames (c : Socket) : Frames := ⟨send c, readFrameWith (recvChunk c)⟩
 

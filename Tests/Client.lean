@@ -23,15 +23,16 @@ def fakeTerminal (input : List ByteArray) :
 
 def run : IO Nat := do
   let t ← Suite.new "client"
+  let e ← establish (← keyOf "client") (← keyOf "server")
   t.expect (exitCode (.code 0) == 0 && exitCode (.code 42) == 42 && exitCode (.code 255) == 255) "exit codes"
-  t.expect (exitCode (.signal (bytes "TERM")) == 143 && exitCode (.signal (bytes "KILL")) == 137) "signal exit codes"
-  t.expect (exitCode (.signal (bytes "NOPE")) == 255) "unknown signal"
+  t.expect (exitCode (.signal (b16 "TERM")) == 143 && exitCode (.signal (b16 "KILL")) == 137) "signal exit codes"
+  t.expect (exitCode (.signal (b16 "NOPE")) == 255) "unknown signal"
 
   -- pumpStdin
   let (term, _, _) ← fakeTerminal [bytes "a", bytes "b"]
   let out : Outbox ← Std.CloseableChannel.Sync.new
   pumpStdin term out
-  t.expect (sameMsgs (← drain out).toList [.stdin (bytes "a"), .stdin (bytes "b"), .stdinEof]) "pumpStdin"
+  t.expect (sameMsgs (← drain out).toList [.stdin (chunk "a"), .stdin (chunk "b"), .stdinEof]) "pumpStdin"
 
   -- watchSize: one message per change, none when the size is unchanged; stops when `resized` throws
   let (term, _, _) ← fakeTerminal []
@@ -48,7 +49,7 @@ def run : IO Nat := do
   t.expect (sameMsgs (← drain out).toList [.windowChange 30 100, .windowChange 40 120]) "watchSize"
 
   -- writer
-  let (snd, rcv) := channel
+  let (snd, rcv) := channel e .client
   let out : Outbox ← Std.CloseableChannel.Sync.new
   for m in [Msg.open_ none none, .stdinEof] do out.send m
   out.close
@@ -58,21 +59,19 @@ def run : IO Nat := do
     (sameMsgs · [.open_ none none, .stdinEof]) == some true) "writer"
 
   -- reader
-  let readerRun (msgs : List Msg) : IO (Except IO.Error UInt32 × ByteArray × ByteArray) := do
-    let (snd, rcv) := channel
+  let readerRun (msgs : List (Msg .server)) : IO (Except IO.Error UInt32 × ByteArray × ByteArray) := do
+    let (snd, rcv) := channel e .server
     let (cts, _) ← sealAll snd msgs
     let (frames, _) ← scriptedFrames cts
     let (term, out, err) ← fakeTerminal []
-    let r ← (reader frames term rcv .running).toBaseIO
+    let r ← (reader frames term rcv).toBaseIO
     return (r, ← out.get, ← err.get)
   let (r, out, err) ← readerRun
-    [.stdout (bytes "a"), .stderr (bytes "b"), .stdout (bytes "c"), .exit (.code 7), .stdout (bytes "late")]
+    [.stdout (chunk "a"), .stderr (chunk "b"), .stdout (chunk "c"), .exit (.code 7), .stdout (chunk "late")]
   t.expect (r.toOption == some 7 && out == bytes "ac" && err == bytes "b") "reader"
-  let (r, out, _) ← readerRun [.stdout (bytes "a")]
+  let (r, out, _) ← readerRun [.stdout (chunk "a")]
   t.expect (!r.toBool && out == bytes "a") "reader without exit"
-  let (r, _, _) ← readerRun [.stdin (bytes "a")]
-  t.expect (!r.toBool) "reader rejects client messages"
-  let (r, _, _) ← readerRun [.exit (.signal (bytes "INT"))]
+  let (r, _, _) ← readerRun [.exit (.signal (b16 "INT"))]
   t.expect (r.toOption == some 130) "reader exit by signal"
 
   -- failureMessage
