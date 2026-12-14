@@ -3,7 +3,7 @@ SPDX-FileCopyrightText: Copyright (C) 2026 David Stainton
 SPDX-License-Identifier: AGPL-3.0-only
 -/
 
-import Huh.Frame
+import Noisesh.Frame
 import Std.Async.TCP
 import Std.Async.DNS
 import Std.Async.Timer
@@ -11,7 +11,7 @@ import Std.Sync.CancellationToken
 
 /-! # Frames over TCP, listen addresses and dialing -/
 
-namespace Huh.Net
+namespace Noisesh.Net
 
 open Std Std.Async Std.Net
 
@@ -72,4 +72,4 @@ def dial (host : String) (port : UInt16) : IO Socket := do
     catch e => err := IO.userError s!"{withPort a port}: {e}"
   throw err
 
-end Huh.Net
+end Noisesh.Net

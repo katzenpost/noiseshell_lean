@@ -1,9 +1,9 @@
-import Huh.Server
+import Noisesh.Server
 
-open Huh
+open Noisesh
 
 def usage : String :=
-  "usage: huhd [--listen addr:port]... [--tcp-listen addr:port]... [--syslog] [--host-key path]\n" ++
+  "usage: noiseshd [--listen addr:port]... [--tcp-listen addr:port]... [--syslog] [--host-key path]\n" ++
   "            [--authorized-keys path]"
 
 structure Args where
@@ -27,7 +27,7 @@ def main (args : List String) : IO UInt32 := do
   let listen := if a.listen.isEmpty && a.tcpListen.isEmpty then #["0.0.0.0:2222"] else a.listen
   let some addrs := listen.mapM Net.parseAddr | IO.eprintln usage; return 2
   let some tcpAddrs := a.tcpListen.mapM Net.parseAddr | IO.eprintln usage; return 2
-  let dir ← huhDir
+  let dir ← noiseshDir
   let hostKey := a.hostKey.getD (dir / "host_key.private").toString
   let authorized := a.authorized.getD (dir / "authorized_keys").toString
   let fail (msg : String) : IO UInt32 := do log a.syslog logWarning msg; return 1

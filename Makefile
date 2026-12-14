@@ -1,4 +1,4 @@
-# huh
+# noisesh
 
 SHELL := /bin/bash
 LAKE  ?= lake
@@ -9,11 +9,11 @@ BIN   := .lake/build/bin
 all: build
 
 build:
-	$(LAKE) build --log-level=warning Huh huh huhd huh-keygen huh-test huh-pty-test
+	$(LAKE) build --log-level=warning Noisesh noisesh noiseshd noisesh-keygen noisesh-test noisesh-pty-test
 
-# Building huh-test also checks Tests/Rejects.lean and Tests/Axioms.lean.
+# Building noisesh-test also checks Tests/Rejects.lean and Tests/Axioms.lean.
 test: build
-	$(BIN)/huh-test
+	$(BIN)/noisesh-test
 
 axioms: build
 	@./scripts/check-axioms.sh

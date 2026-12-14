@@ -3,14 +3,14 @@ SPDX-FileCopyrightText: Copyright (C) 2026 David Stainton
 SPDX-License-Identifier: AGPL-3.0-only
 -/
 
-import Huh.Frame
-import Huh.Handshake
-import Huh.Secure
-import Huh.Session
-import Huh.Keys
-import Huh.Log
-import Huh.Net
-import Huh.Quic
+import Noisesh.Frame
+import Noisesh.Handshake
+import Noisesh.Secure
+import Noisesh.Session
+import Noisesh.Keys
+import Noisesh.Log
+import Noisesh.Net
+import Noisesh.Quic
 import Std.Sync.Channel
 import Std.Async.Signal
 import Std.Data.HashMap
@@ -21,7 +21,7 @@ import Std.Data.HashMap
 once the exit status is sent; `listen` accepts TCP connections and serves each with real
 processes. -/
 
-namespace Huh
+namespace Noisesh
 
 /-- Runs `a` and `b` concurrently and returns `a`'s result once it is done, failing as soon as
 either fails. -/
@@ -34,9 +34,9 @@ def raceFailures {α} (a : IO α) (b : IO Unit) : IO α := do
   | .ok (some a) => pure a
   | .ok none => IO.ofExcept (← IO.wait ta)
 
-end Huh
+end Noisesh
 
-namespace Huh.Server
+namespace Noisesh.Server
 
 open Uproar
 
@@ -164,7 +164,7 @@ def spawnReal (peer : String) : Spawner := fun pty cmd => do
       let some c := text c.bytes | throw (IO.userError "command is not text")
       pure #[name, "-c", c]
   let envp := #[s!"HOME={home}", s!"USER={user}", s!"LOGNAME={user}", s!"SHELL={shell}",
-    "PATH=/usr/local/bin:/usr/bin:/bin", s!"HUH_CLIENT={peer}"]
+    "PATH=/usr/local/bin:/usr/bin:/bin", s!"NOISESH_CLIENT={peer}"]
   let signal (pid : UInt32) (n : String) : IO Unit := discard <| FFI.killGroup pid n
   let wait (pid : UInt32) : IO ExitStatus := do let (c, s) ← FFI.wait pid; pure (exitStatus c s)
   match pty with
@@ -322,4 +322,4 @@ def listen (cfg : Config) (quicAddrs tcpAddrs : Array SocketAddress) : IO Unit :
   for q in quics do q.stop
   live.shutdown
 
-end Huh.Server
+end Noisesh.Server

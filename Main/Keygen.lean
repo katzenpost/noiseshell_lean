@@ -1,14 +1,14 @@
-import Huh.Keys
-import Huh.QuicId
-import Huh.Passphrase
+import Noisesh.Keys
+import Noisesh.QuicId
+import Noisesh.Passphrase
 
-open Huh
+open Noisesh
 
 def usage : String :=
-  "usage: huh-keygen [-f keyfile] [-C comment] [-N passphrase]\n" ++
-  "       huh-keygen --host [-f keyfile] [-C comment]\n" ++
-  "       huh-keygen -p [-f keyfile] [-N passphrase]\n" ++
-  "       huh-keygen -H host:port [-f keyfile]"
+  "usage: noisesh-keygen [-f keyfile] [-C comment] [-N passphrase]\n" ++
+  "       noisesh-keygen --host [-f keyfile] [-C comment]\n" ++
+  "       noisesh-keygen -p [-f keyfile] [-N passphrase]\n" ++
+  "       noisesh-keygen -H host:port [-f keyfile]"
 
 structure Args where
   path : Option String := none
@@ -28,7 +28,7 @@ def parseArgs (a : Args) : List String → Option Args
   | "--host" :: rest => parseArgs { a with hostKey := true } rest
   | _ => none
 
-/-- `host:port` as `huh` names a host: a non-empty host, a colon, then a port number. -/
+/-- `host:port` as `noisesh` names a host: a non-empty host, a colon, then a port number. -/
 def validHostId (h : String) : Bool :=
   let parts := h.splitOn ":"
   let portOk := match parts.getLast?.bind String.toNat? with
@@ -52,7 +52,7 @@ def printKnownHost (host : String) (keyfile : System.FilePath) : IO UInt32 := do
     | some pin => pure (some pin)
     | none => try pure (some (QuicId.pin (← readHostSeed (pubPath.withExtension "private"))))
               catch _ => pure none
-  if pin.isNone then IO.eprintln s!"{pubPath}: no QUIC pin; the line works with huh --tcp only"
+  if pin.isNone then IO.eprintln s!"{pubPath}: no QUIC pin; the line works with noisesh --tcp only"
   IO.println (knownHostLine (← randomVector 32) host pub pin)
   return 0
 
@@ -92,8 +92,8 @@ def changePassphrase (path : System.FilePath) (supplied : Option String) : IO UI
 def main (args : List String) : IO UInt32 := do
   let some a := parseArgs {} args | IO.eprintln usage; return 2
   if a.hostKey && (a.pass.isSome || a.change) then
-    IO.eprintln "huh-keygen: host keys are never encrypted"; IO.eprintln usage; return 2
-  let dir ← huhDir
+    IO.eprintln "noisesh-keygen: host keys are never encrypted"; IO.eprintln usage; return 2
+  let dir ← noiseshDir
   let defaultName := if a.hostKey || a.host.isSome then "host_key" else "id"
   let supplied := a.path.map System.FilePath.mk
   if let some host := a.host then
@@ -115,5 +115,5 @@ def main (args : List String) : IO UInt32 := do
     IO.println s!"{publicPath path} {fingerprint kp.pub}"
     return 0
   catch e =>
-    IO.eprintln s!"huh-keygen: {e}"
+    IO.eprintln s!"noisesh-keygen: {e}"
     return 1

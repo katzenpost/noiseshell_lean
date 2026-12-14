@@ -3,7 +3,7 @@ SPDX-FileCopyrightText: Copyright (C) 2026 David Stainton
 SPDX-License-Identifier: AGPL-3.0-only
 -/
 
-import Huh.Bytes
+import Noisesh.Bytes
 import LeanTLS.KeySchedule
 import Cryptlib.Util.HexBytes
 import Cryptlib.Primitives.Hash.Blake2s
@@ -21,7 +21,7 @@ be able to start unattended. An encrypted file is
 with `m` (memory in KiB), `t` (passes) and `p` (lanes) as 32-bit little-endian numbers. The
 cipher key is Argon2id of the passphrase and salt under those parameters, and the 48-byte header
 before the ciphertext is the associated data. Public keys are written
-one per line as `huh-mlkem768hx25519 <hex> [comment]`; a host's adds its QUIC pin after the key,
+one per line as `noisesh-mlkem768hx25519 <hex> [comment]`; a host's adds its QUIC pin after the key,
 as `quic-mldsa65=<hex>`. A known-hosts line puts the host first: `host:port` in plain text, or
 hashed as `|b2|<salt>|<hash>`, the BLAKE2s of `host:port` keyed with a random 32-byte salt, both
 in hex.
@@ -29,13 +29,13 @@ in hex.
 Each key, seed, salt and pin is a vector of the size its scheme gives; bytes read from a file or
 the network are checked once, by the parser that turns them into one. -/
 
-namespace Huh
+namespace Noisesh
 
 open Uproar
 open Cryptlib.Util.HexBytes (byteArrayToHex hexStringToByteArray)
 open Cryptlib.Util.Bytes (ofVector toVecN)
 
-def algorithm : String := "huh-mlkem768hx25519"
+def algorithm : String := "noisesh-mlkem768hx25519"
 
 /-- The 32 bytes a key pair is derived from. -/
 abbrev Seed := Vector UInt8 32
@@ -206,7 +206,7 @@ def encryptSeed (k : KdfParams) (salt : Vector UInt8 16) (nonce : Cryptlib.Primi
 /-- The seed in an encrypted key file. -/
 def decryptSeed (file : ByteArray) (pass : String) : Except String Seed := do
   if file.size != encryptedKeyLen || file.extract 0 8 != keyMagic then
-    throw "not an encrypted huh private key"
+    throw "not an encrypted noisesh private key"
   let k : KdfParams := { memoryKiB := readLe32 file 8, passes := readLe32 file 12,
                          lanes := readLe32 file 16 }
   unless kdfAllowed k do throw "the key file asks for too much memory or time to unlock"
@@ -226,7 +226,7 @@ inductive KeyFile where
 def parseKeyFile (file : ByteArray) : Except String KeyFile :=
   if let some seed := vectorOf? 32 file then pure (.plain seed)
   else if file.extract 0 8 == keyMagic then pure (.encrypted file)
-  else throw "not a huh private key"
+  else throw "not a noisesh private key"
 
 /-- The seed in an encrypted key file, asking for the passphrase up to `attempts` times. `warn`
 reports each failure. -/
@@ -276,6 +276,6 @@ def homeDir : IO System.FilePath := do
   let some home ← IO.getEnv "HOME" | throw (IO.userError "HOME is not set")
   return home
 
-def huhDir : IO System.FilePath := return (← homeDir) / ".huh"
+def noiseshDir : IO System.FilePath := return (← homeDir) / ".noisesh"
 
-end Huh
+end Noisesh

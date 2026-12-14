@@ -3,14 +3,14 @@ SPDX-FileCopyrightText: Copyright (C) 2026 David Stainton
 SPDX-License-Identifier: AGPL-3.0-only
 -/
 
-import Huh.Msg
+import Noisesh.Msg
 
 /-! # Decoding inverts encoding
 
 Each decoder undoes its encoder whatever follows, so `Msg.codec` holds for every message of
 either side, with no condition on its fields: their types already bound them. -/
 
-namespace Huh
+namespace Noisesh
 
 open ByteArray
 
@@ -64,4 +64,4 @@ def codec (s : Side) : Codec (Msg s) := ⟨encode, decode s, decode_encode⟩
 
 end Msg
 
-end Huh
+end Noisesh

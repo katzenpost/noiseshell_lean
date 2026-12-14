@@ -3,12 +3,12 @@ SPDX-FileCopyrightText: Copyright (C) 2026 David Stainton
 SPDX-License-Identifier: AGPL-3.0-only
 -/
 
-import Huh.FFI
+import Noisesh.FFI
 import Std.Async.Signal
 
 /-! # Reading a passphrase from the terminal -/
 
-namespace Huh
+namespace Noisesh
 
 /-- One line from `fd`, keeping at most 1024 bytes of it; `none` at end of input before any. -/
 partial def readTtyLine (fd : UInt32) (acc : ByteArray := .empty) : IO (Option ByteArray) := do
@@ -40,4 +40,4 @@ def readPassphrase (prompt : String) : IO String := do
     | some s => return s
     | none => throw (IO.userError "the passphrase is not UTF-8")
 
-end Huh
+end Noisesh

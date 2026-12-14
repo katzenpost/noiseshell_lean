@@ -3,8 +3,8 @@ SPDX-FileCopyrightText: Copyright (C) 2026 David Stainton
 SPDX-License-Identifier: AGPL-3.0-only
 -/
 
-import Huh.Keys
-import Huh.Frame
+import Noisesh.Keys
+import Noisesh.Frame
 import Uproar.Transport
 import Uproar.IO
 
@@ -21,7 +21,7 @@ only `read` makes. A finished handshake is `Established`, the one source of the 
 
 The laws the steps rely on are the fields of a `Schedule`, which pqXX's `schedule` discharges. -/
 
-namespace Huh
+namespace Noisesh
 
 open Uproar
 
@@ -163,4 +163,4 @@ def handshake (s : Side) (key : Identity) (send : Frame → IO Unit) (recv : IO 
     (verify : PublicKey → IO Bool) : IO (Established s) := do
   (← Handshake.start s key).run send recv verify
 
-end Huh
+end Noisesh

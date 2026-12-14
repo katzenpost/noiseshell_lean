@@ -1,6 +1,6 @@
-import Huh.FFI
+import Noisesh.FFI
 
-open Huh
+open Noisesh
 
 namespace Tests.FFI
 

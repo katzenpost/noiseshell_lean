@@ -1,12 +1,12 @@
 # Sourced by the end-to-end tests once $bin and $work are set. TRANSPORT is quic (the default)
-# or tcp; $huh is the client to run and $listen huhd's flag for the listen address.
+# or tcp; $noisesh is the client to run and $listen noiseshd's flag for the listen address.
 case ${TRANSPORT:-quic} in
-  quic) listen=--listen; huh=$bin/huh ;;
+  quic) listen=--listen; noisesh=$bin/noisesh ;;
   tcp)
     listen=--tcp-listen
-    huh=$work/huh-tcp
-    printf '#!/bin/sh\nexec %s --tcp "$@"\n' "$bin/huh" > "$huh"
-    chmod +x "$huh" ;;
+    noisesh=$work/noisesh-tcp
+    printf '#!/bin/sh\nexec %s --tcp "$@"\n' "$bin/noisesh" > "$noisesh"
+    chmod +x "$noisesh" ;;
   *) echo "TRANSPORT is quic or tcp"; exit 2 ;;
 esac
 

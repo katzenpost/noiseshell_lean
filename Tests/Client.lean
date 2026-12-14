@@ -1,7 +1,7 @@
 import Tests.Util
 import Tests.Secure
 
-open Huh Uproar Huh.Client
+open Noisesh Uproar Noisesh.Client
 
 namespace Tests.Client
 

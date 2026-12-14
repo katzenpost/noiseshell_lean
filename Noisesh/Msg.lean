@@ -3,7 +3,7 @@ SPDX-FileCopyrightText: Copyright (C) 2026 David Stainton
 SPDX-License-Identifier: AGPL-3.0-only
 -/
 
-import Huh.Codec
+import Noisesh.Codec
 
 /-! # Session messages
 
@@ -14,7 +14,7 @@ data of `stdin`, `stdout` and `stderr`, which runs to the end of the message.
 client `exit`, and each side decodes only its peer's messages. Every field fits the wire by its
 type, so every message can be encoded and decoded back (`Msg.codec`). -/
 
-namespace Huh
+namespace Noisesh
 
 structure PtyReq where
   term : Bytes16
@@ -91,4 +91,4 @@ def decode (s : Side) (b : ByteArray) : Option (Msg s) := (decoder s b).map (·.
 
 end Msg
 
-end Huh
+end Noisesh

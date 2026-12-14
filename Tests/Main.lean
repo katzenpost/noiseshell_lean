@@ -12,7 +12,7 @@ import Tests.Quic
 import Tests.Rejects
 import Tests.Axioms
 
-open Huh Uproar
+open Noisesh Uproar
 
 def main : IO UInt32 := do
   let mut failed := 0

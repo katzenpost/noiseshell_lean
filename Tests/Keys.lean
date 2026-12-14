@@ -1,6 +1,6 @@
 import Tests.Util
 
-open Huh Uproar
+open Noisesh Uproar
 
 namespace Tests.Keys
 

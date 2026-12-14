@@ -3,7 +3,7 @@ import Tests.Server
 import Tests.Client
 import Tests.Loopback
 
-open Huh Uproar Std.Async Std.Net
+open Noisesh Uproar Std.Async Std.Net
 
 namespace Tests.Net
 
@@ -26,16 +26,16 @@ def serverKey : IO Identity := keyOf "server"
 def honestOn (port : UInt16) : IO (Except IO.Error UInt32 × ByteArray × ByteArray) := do
   let sk ← serverKey
   let (term, out, err) ← Tests.Client.fakeTerminal []
-  let ccfg : Huh.Client.Config :=
+  let ccfg : Noisesh.Client.Config :=
     { key := ← clientKey, verifyHost := fun k => pure (k == sk.pub), pty := none, cmd := some (b16 "x") }
-  let r ← (do Huh.Client.session ccfg (Net.frames (← Net.dial "127.0.0.1" port)) term).toBaseIO
+  let r ← (do Noisesh.Client.session ccfg (Net.frames (← Net.dial "127.0.0.1" port)) term).toBaseIO
   return (r, ← out.get, ← err.get)
 
 instance : Nonempty ExitStatus := ⟨.code 0⟩
 
 /-- A child that runs until it gets one of `fatal`, then dies of it. `started` resolves when it
 is spawned. -/
-def signalledProc (fatal : List String) (started : IO.Promise Unit) : IO Huh.Server.Proc := do
+def signalledProc (fatal : List String) (started : IO.Promise Unit) : IO Noisesh.Server.Proc := do
   let exited : IO.Promise ExitStatus ← IO.Promise.new
   let dead ← IO.mkRef false
   started.resolve ()
@@ -51,12 +51,12 @@ def signalledProc (fatal : List String) (started : IO.Promise Unit) : IO Huh.Ser
 how long the shutdown took. -/
 def shutdownWith (fatal : List String) (graceMs : Nat) : IO (Except IO.Error UInt32 × Nat × Bool) := do
   let started ← IO.Promise.new
-  let cfg : Huh.Server.Config :=
+  let cfg : Noisesh.Server.Config :=
     { hostKey := ← serverKey, hostSeed := Vector.replicate 32 5, authorized := [(← clientKey).pub], log := fun _ _ => pure () }
   let (srv, port) ← listener
-  let live ← Huh.Server.Live.new
+  let live ← Noisesh.Server.Live.new
   discard <| IO.asTask (prio := .dedicated)
-    (Huh.Server.acceptLoop live cfg srv (fun _ _ _ => signalledProc fatal started))
+    (Noisesh.Server.acceptLoop live cfg srv (fun _ _ _ => signalledProc fatal started))
   let client ← IO.asTask (prio := .dedicated) (honestOn port)
   IO.wait started.result!
   let start ← IO.monoMsNow
@@ -116,13 +116,13 @@ def run : IO Nat := do
   let ck ← clientKey
   let sk ← serverKey
   let logs ← IO.mkRef (#[] : Array String)
-  let cfg : Huh.Server.Config :=
+  let cfg : Noisesh.Server.Config :=
     { hostKey := sk, hostSeed := Vector.replicate 32 5, authorized := [ck.pub], log := fun _ m => logs.modify (·.push m) }
-  let spawn : String → Huh.Server.Spawner := fun _ _ _ => do
+  let spawn : String → Noisesh.Server.Spawner := fun _ _ _ => do
     Tests.Server.fakeProc (← IO.mkRef #[]) [bytes "o1", bytes "o2"] [bytes "e1"] (.code 7)
   let (srv, port) ← listener
-  let live ← Huh.Server.Live.new
-  discard <| IO.asTask (prio := .dedicated) (Huh.Server.acceptLoop live cfg srv spawn (timeoutMs := 300))
+  let live ← Noisesh.Server.Live.new
+  discard <| IO.asTask (prio := .dedicated) (Noisesh.Server.acceptLoop live cfg srv spawn (timeoutMs := 300))
   let honest : IO (Except IO.Error UInt32 × ByteArray × ByteArray) := honestOn port
   let (r, out, err) ← honest
   t.expect (r.toOption == some 7 && out == bytes "o1o2" && err == bytes "e1")

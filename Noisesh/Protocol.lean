@@ -5,9 +5,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 import Uproar.Suites
 
-/-! # The huh protocol: pqXX over hybrid ML-KEM-768 + X25519 -/
+/-! # The noisesh protocol: pqXX over hybrid ML-KEM-768 + X25519 -/
 
-namespace Huh
+namespace Noisesh
 
 open Uproar
 
@@ -43,4 +43,4 @@ def Side.peer : Side → Side
 
 def handshakeTimeoutMs : UInt32 := 30000
 
-end Huh
+end Noisesh

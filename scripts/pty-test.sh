@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run an interactive huh session on a PTY against huhd; see Tests/PtyE2E.lean. TRANSPORT is quic
+# Run an interactive noisesh session on a PTY against noiseshd; see Tests/PtyE2E.lean. TRANSPORT is quic
 # or tcp.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -14,17 +14,17 @@ export SHELL=/bin/sh
 mkdir -p "$HOME"
 source scripts/transport.sh
 
-"$bin/huh-keygen" -C client -N "" >/dev/null
-"$bin/huh-keygen" --host >/dev/null
-cp "$HOME/.huh/id.pub" "$HOME/.huh/authorized_keys"
-"$bin/huh-keygen" -f "$HOME/.huh/enc" -C encrypted -N hunter2 >/dev/null
-cat "$HOME/.huh/enc.pub" >> "$HOME/.huh/authorized_keys"
-"$bin/huh-keygen" -H "127.0.0.1:$port" > "$HOME/.huh/known_hosts"
+"$bin/noisesh-keygen" -C client -N "" >/dev/null
+"$bin/noisesh-keygen" --host >/dev/null
+cp "$HOME/.noisesh/id.pub" "$HOME/.noisesh/authorized_keys"
+"$bin/noisesh-keygen" -f "$HOME/.noisesh/enc" -C encrypted -N hunter2 >/dev/null
+cat "$HOME/.noisesh/enc.pub" >> "$HOME/.noisesh/authorized_keys"
+"$bin/noisesh-keygen" -H "127.0.0.1:$port" > "$HOME/.noisesh/known_hosts"
 
-"$bin/huhd" $listen "127.0.0.1:$port" 2>"$work/server.log" &
+"$bin/noiseshd" $listen "127.0.0.1:$port" 2>"$work/server.log" &
 srv=$!
 wait_listening "$work/server.log" 1
 
-if ! "$bin/huh-pty-test" "$huh" "$port"; then
+if ! "$bin/noisesh-pty-test" "$noisesh" "$port"; then
   echo "server log:"; cat "$work/server.log"; exit 1
 fi
