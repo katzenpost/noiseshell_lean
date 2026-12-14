@@ -183,13 +183,27 @@ structure Server where
   allowLocal : Bool := true
   allowRemote : Bool := true
   gatewayPorts : Bool := false
+  /-- The `[file]` table: the root (`~`, `~/<dir>` or an absolute path), read-only mode, and
+  the operations allowed and denied. -/
+  fileRoot : String := "~"
+  fileReadOnly : Bool := false
+  fileAllow : Array String := #[]
+  fileDeny : Array String := #[]
 
-/-- `noiseshd.toml` at `path`. The `[file]` table is checked for its keys but not used yet. -/
+/-- The file root for an account whose home is `home`. -/
+def Server.fileRootFor (s : Server) (home : String) : String :=
+  let root := if s.fileRoot.isEmpty then "~" else s.fileRoot
+  if root == "~" then home
+  else if root.startsWith "~/" then (System.FilePath.mk home / (root.drop 2).toString).toString
+  else root
+
+/-- `noiseshd.toml` at `path`. -/
 def decodeServer (path : System.FilePath) (text : String) : Except String Server := do
   let t ← parse text
   t.only "server config" ["listener", "host_key", "accept_env", "sandbox", "sandbox_allow_partial",
     "file", "forwarding"]
-  (← t.table "file").only "[file]" ["root", "read_only", "allow", "deny"]
+  let file ← t.table "file"
+  file.only "[file]" ["root", "read_only", "allow", "deny"]
   let fwd ← t.table "forwarding"
   fwd.only "[forwarding]" ["allow_local", "allow_remote", "gateway_ports"]
   let base := path.parent.getD "."
@@ -210,7 +224,9 @@ def decodeServer (path : System.FilePath) (text : String) : Except String Server
            sandbox, sandboxAllowPartial := (← t.strs "sandbox_allow_partial").getD #[],
            allowLocal := (← fwd.bool "allow_local").getD true,
            allowRemote := (← fwd.bool "allow_remote").getD true,
-           gatewayPorts := (← fwd.bool "gateway_ports").getD false }
+           gatewayPorts := (← fwd.bool "gateway_ports").getD false,
+           fileRoot := ← file.str "root" "~", fileReadOnly := (← file.bool "read_only").getD false,
+           fileAllow := (← file.strs "allow").getD #[], fileDeny := (← file.strs "deny").getD #[] }
 
 /-! ## Host lines -/
 

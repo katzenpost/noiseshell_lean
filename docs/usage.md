@@ -73,6 +73,23 @@ gateway_ports = false   # remote forwards bind loopback only
 Forwarded connections are made as the account the server runs as. The protocol
 file's scheme must be the host key's. Only `tcp` listeners are implemented.
 
+The `[file]` table confines file mode (spec section 6), which a client reaches with
+`noisesh file` (noiseshell_go's or noiseshell_rust's; this implementation's client is not
+written yet):
+
+```toml
+[file]
+root      = "~"     # the account's home (default), "~/<dir>" under it, or an absolute path
+read_only = false   # refuse every writing operation (write_protect)
+allow     = []      # when set, the only operations served (the op names of section 6.3)
+deny      = []      # operations refused first (op_denied)
+```
+
+Every name a client sends is one component resolved beneath a directory it already holds, with
+`O_RESOLVE_BENEATH` on FreeBSD, `openat2(RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS)` on Linux and
+`O_NOFOLLOW` elsewhere, so nothing outside the root is opened. A root that cannot be opened
+refuses the channel.
+
 `noiseshd` serves the account it runs as: the hello must name that account, and the client's
 key must be listed in that account's `$NOISESH_HOME/authorized.toml`, which is read with sshd's
 strict modes (the file and its directory owned by the account or root and not group or world

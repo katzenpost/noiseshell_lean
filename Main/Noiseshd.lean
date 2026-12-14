@@ -2,6 +2,7 @@ import Noisesh.Conn
 import Noisesh.Sess.Server
 import Noisesh.Server
 import Noisesh.Forward
+import Noisesh.FileMode.Server
 
 /-! # noiseshd: the server
 
@@ -60,6 +61,25 @@ def load (path : String) : IO Loaded := do
 def hostLineOf (l : Config.Listener) (inst : Instance) (key : KeyFile.Key) : Except String String := do
   return Config.hostLine l.listen (← inst.protocolString) key.pub
 
+/-- A `file` channel: open the account's file root and serve it (spec section 6); a root that
+cannot be opened refuses the channel. -/
+def serveFile (m : Mux.Inband) (ch : UInt32) (cfg : Config.Server) (home : String)
+    (log : String → IO Unit) : IO Unit := do
+  let path := cfg.fileRootFor home
+  match ← (FileMode.Sys.openRoot path).toBaseIO with
+  | .error e =>
+    log s!"file root {path}: {e}"
+    m.reject ch 2 "file mode is not available for this account"
+  | .ok root =>
+    m.accept ch
+    let opts : FileMode.Options :=
+      { readOnly := cfg.fileReadOnly, allow := cfg.fileAllow.toList, deny := cfg.fileDeny.toList }
+    discard <| IO.asTask (prio := .dedicated) do
+      try FileMode.serve opts root { recv := m.read ch, send := m.write ch }
+      catch e => log s!"debug: file channel ended: {e}"
+      try FFI.close root catch _ => pure ()
+      try m.close ch catch _ => pure ()
+
 /-- Serve one accepted connection. -/
 def serveConn (P : Uproar.Protocol) (inst : Instance) (static : Uproar.KeyPair) (loaded : Loaded)
     (account home shell : String) (uid : UInt32) (authorized : System.FilePath)
@@ -87,6 +107,8 @@ def serveConn (P : Uproar.Protocol) (inst : Instance) (static : Uproar.KeyPair) 
         if type == "direct_tcp" then
           discard <| IO.asTask (prio := .dedicated) do
             try Forward.openDirect m policy ch params log catch e => log s!"direct_tcp: {e}"
+        else if type == "file" then
+          serveFile m ch loaded.cfg home log
         else if type == "session" then
           m.accept ch
           discard <| IO.asTask (prio := .dedicated) do

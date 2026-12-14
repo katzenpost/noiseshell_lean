@@ -38,3 +38,5 @@ import Noisesh.Conn
 import Noisesh.Sess.Server
 import Noisesh.Sess.Client
 import Noisesh.Forward
+import Noisesh.FileMode.Wire
+import Noisesh.FileMode.Server

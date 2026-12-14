@@ -13,14 +13,14 @@ being ported to the rest of them.
 Only for reading, contributing and testing. It has three of noisesh's four programs: `noisesh`,
 `noiseshd` and `noisesh-keygen`; there is no `noisesh-agent`. They run exec and interactive
 shell sessions, with or without a pty, with the remote exit status, and TCP port forwarding
-(`-L`, `-R`, `-D`), over TCP, using the spec's key files, protocol files, known hosts and
-authorized keys. `noisesh` and `noiseshd` work with
+(`-L`, `-R`, `-D`), and `noiseshd` serves file mode, all over TCP, using the spec's key files,
+protocol files, known hosts and authorized keys. `noisesh` and `noiseshd` work with
 noiseshell_go's and [noiseshell_rust](https://github.com/katzenpost/noiseshell_rust)'s, each
 against the others.
 
-There is no QUIC or SOCKS transport, no file mode, no connection master, no agent, no privilege
-separation, no predictive echo, and no terminal modes from the client; the ssh flags are a
-subset. There is no security review. If you need a remote shell today, use
+There is no QUIC or SOCKS transport, no `noisesh file` client yet, no connection master, no
+agent, no privilege separation, no predictive echo, and no terminal modes from the client; the
+ssh flags are a subset. There is no security review. If you need a remote shell today, use
 [OpenSSH](https://www.openssh.com/).
 
 ## Fastest path
@@ -86,6 +86,9 @@ noisesh 127.0.0.1 uname -a
   pty, env, signals and exit status.
 - `Noisesh/Forward.lean`: TCP port forwarding: `direct_tcp`, `tcpip_forward` and
   `forwarded_tcp`, the client's `-L`, `-R` and `-D` (SOCKS5) and the server's policy.
+- `Noisesh/FileMode/`: file mode (section 6): `Wire.lean`, its frames, requests, replies and
+  attributes; `Server.lean`, the server of a `file` channel; `Sys.lean` and `c/noisesh_filemode.c`,
+  its system calls, every name resolved beneath a directory descriptor.
 - `Noisesh/Cli/`: `noisesh-keygen key`, `protocol` and `host add`, with noiseshell_go's
   subcommands and flags.
 - `Noisesh/FFI.lean`, `c/noisesh_ffi.c`: the C shim for processes, ptys, terminals, syslog, file
@@ -133,6 +136,9 @@ primitives); `lakefile.lean` names them.
   - the `session` channel: exec, shell, pty, `env`, `signal`, `winch`, exit status (section 5.1);
   - TCP port forwarding: `direct_tcp`, `forwarded_tcp`, `tcpip_forward` and
     `cancel_tcpip_forward`, with the `[forwarding]` policy (section 5.2);
+  - file mode's server: every operation of section 6, with the `[file]` root, read-only mode
+    and allow and deny lists; names are resolved with `O_RESOLVE_BENEATH` on FreeBSD,
+    `openat2(RESOLVE_BENEATH)` on Linux and `O_NOFOLLOW` elsewhere;
   - key files and fingerprints (section 7);
   - the client and server files and host lines (section 9);
   - `noisesh` and `noiseshd` over TCP, with `StrictHostKeyChecking`, strict modes and `refused`.
@@ -142,13 +148,17 @@ primitives); `lakefile.lean` names them.
   - SOCKS, the native multiplexer, the send clock's batching (frames leave as soon as they are
     made), sending `rekey` after 1 GiB;
   - terminal modes from the `pty` request (the server's pty keeps its defaults);
-  - the agent, privilege separation, the connection master, file mode and predictive echo.
+  - the `noisesh file` client (Go's and Rust's are what the interop script runs against the
+    server);
+  - the agent, privilege separation, the connection master and predictive echo.
 - **Interoperates with:** noiseshell_go (commit `28e2379`) and noiseshell_rust (`c0169e0`):
   - `noisesh` and `noiseshd` with Go's and Rust's: `interop/e2e-interop.sh` runs each of the
     three clients against each server over TCP (Go's and Rust's in one process and
     privilege-separated, and this one's): stdout, stderr and exit status, stdin, 3 MB through
-    `cat`, a signal, a pty, `SendEnv`, a refused client, the host key policies, and `-L`, `-R`
-    and `-D` (SOCKS5) forwards carrying bytes both ways.
+    `cat`, a signal, a pty, `SendEnv`, a refused client, the host key policies, `-L`, `-R`
+    and `-D` (SOCKS5) forwards carrying bytes both ways, and Go's and Rust's `noisesh file`
+    (`mkdir`, `put` and `get` of 3 MB, `ls`, `stat`, `put -r` and `get -r` of a tree, `rm -r`,
+    and a symlink out of the root refused) against every server.
     noiseshell_rust at its pinned commit reads an older layout of the files (under the XDG
     directories, with a `protocols` directory and inline authorized keys) than the spec's
     `~/.noisesh`, so the script gives its client and server those files, made from the same
@@ -170,8 +180,8 @@ primitives); `lakefile.lean` names them.
   replayed yet); the spec's fixed vectors of sections 2 to 4; draft-irtf-cfrg-xchacha's HChaCha20
   and XChaCha20-Poly1305 vectors. `testdata/README.md` says what each checks.
 
-This section changes as the port goes on: QUIC next, once lean_tls has what it needs, then file
-mode, the agent, privilege separation and predictive echo.
+This section changes as the port goes on: the `noisesh file` client next, QUIC once lean_tls
+has what it needs, then the agent, privilege separation and predictive echo.
 
 ## Testing
 

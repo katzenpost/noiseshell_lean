@@ -10,17 +10,21 @@ lengths, and map entries sorted by the bytes of their encoded keys. Input is dec
 as the spec's conventions ask: no indefinite lengths, no tags, no floats, no duplicate map keys,
 text that is valid UTF-8, and nothing after the item. Unknown map keys are refused by the
 decoders of each message, which know their keys. Only the item kinds the spec's messages use
-are represented: unsigned integers, byte and text strings, arrays, maps and booleans. -/
+are represented: integers, byte and text strings, arrays, maps, booleans and null. -/
 
 namespace Noisesh
 
 inductive Cbor where
   | uint (n : Nat)
+  /-- The negative integer `-1 - n` (major type 1). -/
+  | nint (n : Nat)
   | bytes (b : ByteArray)
   | text (s : String)
   | array (xs : Array Cbor)
   | map (kvs : Array (Cbor × Cbor))
   | bool (b : Bool)
+  /-- `null` (simple value 22), which Go's encoder writes for a nil slice or map. -/
+  | null
   /-- An item already encoded, written out as it is; `decode` never makes one. -/
   | raw (b : ByteArray)
   deriving Inhabited
@@ -46,6 +50,7 @@ private def lexLt (a b : ByteArray) : Bool := Id.run do
 
 partial def encode : Cbor → ByteArray
   | .uint n => head 0 n
+  | .nint n => head 1 n
   | .bytes b => head 2 b.size ++ b
   | .text s => head 3 s.utf8ByteSize ++ s.toUTF8
   | .array xs => xs.foldl (fun acc x => acc ++ encode x) (head 4 xs.size)
@@ -54,6 +59,7 @@ partial def encode : Cbor → ByteArray
     let sorted := es.qsort fun a b => lexLt a.1 b.1
     sorted.foldl (fun acc (k, v) => acc ++ k ++ v) (head 5 kvs.size)
   | .bool b => ⟨#[if b then 0xf5 else 0xf4]⟩
+  | .null => ⟨#[0xf6]⟩
   | .raw b => b
 
 /-- The most items a decoder accepts in one array or map, which bounds the work a hostile input
@@ -99,7 +105,7 @@ private partial def item (depth : Nat) : M Cbor := do
   let info := b &&& 31
   match major with
   | 0 => return .uint (← argument info)
-  | 1 => throw "cbor: negative integer"
+  | 1 => return .nint (← argument info)
   | 2 => return .bytes (← take (← argument info))
   | 3 =>
     let bs ← take (← argument info)
@@ -129,6 +135,7 @@ private partial def item (depth : Nat) : M Cbor := do
     match info with
     | 20 => return .bool false
     | 21 => return .bool true
+    | 22 => return .null
     | _ => throw "cbor: unsupported simple value or float"
 
 /-- The one item `b` encodes, with nothing after it. -/
@@ -183,6 +190,14 @@ def decodeArrayRaw (b : ByteArray) (limit : Nat) : Except String (Array ByteArra
   return x
 
 /-! ## Reading maps with known keys -/
+
+/-- An integer, negative or not. -/
+def int (i : Int) : Cbor := if i < 0 then .nint ((-i).toNat - 1) else .uint i.toNat
+
+def asInt : Cbor → Except String Int
+  | .uint n => pure n
+  | .nint n => pure (-1 - (n : Int))
+  | _ => throw "cbor: want an integer"
 
 def asUInt : Cbor → Except String Nat
   | .uint n => pure n
