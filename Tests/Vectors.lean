@@ -98,10 +98,10 @@ def cbor (t : Suite) : IO Unit := do
   t.expect (enc (.map #[(.uint 0, .uint 0)]) == "a10000") "exit_status params"
   t.expect (enc (.map #[(.uint 0, .uint 17), (.uint 1, .map #[(.uint 2, .uint 2), (.uint 0, .uint 9),
     (.uint 1, .uint 5)])]) == "a2001101a3000901050202") "echo_ack frame"
-  for v in [Cbor.uint 23, .uint 24, .uint 255, .uint 256, .uint 65536, .uint (2 ^ 40), .bytes (bytes "ab"),
-      .text "é", .array #[.bool true, .bool false], .map #[(.text "b", .uint 1), (.text "a", .uint 2)]] do
+  for v in [Cbor.uint 23, .nint 0, Cbor.int (-1000000), .uint 24, .uint 255, .uint 256, .uint 65536, .uint (2 ^ 40), .bytes (bytes "ab"),
+      .text "é", .array #[.bool true, .bool false, .null], .map #[(.text "b", .uint 1), (.text "a", .uint 2)]] do
     t.expect ((Cbor.decode v.encode).map Cbor.encode == .ok v.encode) s!"cbor round trip {enc v}"
-  for bad in ["a20000", "a200000000", "9f00ff", "c000", "f93c00", "6180", "20", "0101"] do
+  for bad in ["a20000", "a200000000", "9f00ff", "c000", "f93c00", "6180", "0101"] do
     t.expect (Cbor.decode (hex bad) matches .error _) s!"cbor refuses {bad}"
 
 def handshakeVector (t : Suite) (v : Json) (ps : String) (inst : Instance) (P : Protocol) : IO Unit := do
@@ -276,6 +276,7 @@ def framesVectors (t : Suite) : IO Unit := do
   t.expect (Mux.Frame.decode (hex "a2000701a20001050a") matches .error _) "unknown body field refused"
   t.expect (Mux.Frame.decode (hex "a2001301a0") matches .error _) "unknown kind refused"
   t.expect (Mux.Frame.decode (hex "a2000601a200011b0000000100000000") matches .error _) "credit beyond 32 bits refused"
+  t.expect (Mux.Frame.decode (hex "a2000601a200010120") matches .error _) "a negative credit refused"
   t.expect (Mux.Frame.decode (Mux.Frame.data 1 (ByteArray.mk (Array.replicate 32769 0))).encode matches .error _)
     "data beyond 32768 bytes refused"
   t.expect (okIs (Mux.Request.decode "exec" .empty) (.exec "")) "empty params are the zero request"

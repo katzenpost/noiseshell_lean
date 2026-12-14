@@ -24,6 +24,7 @@ check() {
 check noise/testdata/handshake.json handshake.json
 check keyfile/testdata/vectors.json keyfile_vectors.json
 check testdata/interop/channel.json channel.json
+check filemode/testdata/vectors.json filemode_vectors.json
 mkdir -p "$go_repo/cmd/lean-framevectors"
 cp "$lean_repo/interop/go/framevectors/main.go" "$go_repo/cmd/lean-framevectors/"
 mkdir -p "$go_repo/.lean-vectors"

@@ -33,6 +33,9 @@ if [ $# -ge 2 ]; then
 	servers="$servers rust rust-privsep"
 	clients="$clients rust"
 fi
+# E2E_SERVERS and E2E_CLIENTS narrow the matrix, e.g. E2E_SERVERS=lean.
+servers=${E2E_SERVERS:-$servers}
+clients=${E2E_CLIENTS:-$clients}
 lean_repo=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
 srv_pid=
@@ -55,8 +58,10 @@ port=${PORT:-17449}
 "$keygen" key new --kind kem --scheme MLKEM768-X25519 --out "$work/host_key" --no-passphrase \
 	--kdf-memory 1024 --kdf-time 1 >/dev/null
 "$keygen" protocol new --kind pqnoise --kem MLKEM768-X25519 --name pq --out "$work/pq.toml" >/dev/null
-printf 'host_key = "%s"\nsandbox = "best-effort"\n[[listener]]\ntransport = "tcp"\nlisten = "127.0.0.1:%s"\nprotocol = "pq.toml"\n' \
-	"$work/host_key" "$port" >"$work/noiseshd.toml"
+files="$work/files"
+mkdir -p "$files"
+printf 'host_key = "%s"\nsandbox = "best-effort"\n[[listener]]\ntransport = "tcp"\nlisten = "127.0.0.1:%s"\nprotocol = "pq.toml"\n[file]\nroot = "%s"\n' \
+	"$work/host_key" "$port" "$files" >"$work/noiseshd.toml"
 # The client: an identity the server authorizes, one it does not, the host pinned.
 "$keygen" key new --kind kem --scheme MLKEM768-X25519 --no-passphrase --kdf-memory 1024 --kdf-time 1 >/dev/null
 "$keygen" key new --kind kem --scheme MLKEM768-X25519 --out "$work/stranger" --no-passphrase \
@@ -80,8 +85,8 @@ if [ -n "$rust_repo" ]; then
 	cp "$NOISESH_HOME/config.toml" "$rust_cfg/config.toml"
 	key=$(grep -v -- '-----' "$NOISESH_HOME/keys/id_mlkem768-x25519.pub" | tr -d '\n')
 	printf '[[key]]\nscheme = "MLKEM768-X25519"\nkey = "%s"\n' "$key" >"$rust_cfg/authorized.toml"
-	printf 'host_key = "%s"\nprotocols = "%s"\nsandbox = "best-effort"\n[[listener]]\ntransport = "tcp"\nlisten = "127.0.0.1:%s"\nprotocol = "pq"\n' \
-		"$work/host_key" "$work/rust-protocols" "$port" >"$work/rust-noiseshd.toml"
+	printf 'host_key = "%s"\nprotocols = "%s"\nsandbox = "best-effort"\n[[listener]]\ntransport = "tcp"\nlisten = "127.0.0.1:%s"\nprotocol = "pq"\n[file]\nroot = "%s"\n' \
+		"$work/host_key" "$work/rust-protocols" "$port" "$files" >"$work/rust-noiseshd.toml"
 fi
 
 fwd_port=$((port + 100))
@@ -200,6 +205,33 @@ scenarios() {
 	forward_check "-L carries bytes both ways" "$c" -L local
 	forward_check "-R carries bytes both ways" "$c" -R remote
 	forward_check "-D (SOCKS5) carries bytes both ways" "$c" -D socks
+	file_checks "$1"
+}
+
+# file_checks <client>: noisesh file against the server's [file] root, $files.
+file_checks() {
+	case $1 in
+	go) fbin="$work/go-noisesh" fopt="-o ControlMaster=no" ;;
+	rust) fbin="env $rust_env $rust_repo/target/debug/noisesh" fopt="-o ControlMaster=no" ;;
+	*) return 0 ;; # this implementation's file client is not written yet
+	esac
+	rm -rf "$files" "$work/tree" "$work/tree-got" "$work/fgot"
+	mkdir -p "$files" "$work/tree/sub/deeper"
+	echo one >"$work/tree/a"
+	head -c 300000 /dev/urandom >"$work/tree/sub/b"
+	: >"$work/tree/sub/deeper/empty"
+	ln -s a "$work/tree/link"
+	ln -s / "$files/escape"
+	f() { verb=$1; shift; $fbin file "$verb" -q $fopt "$@" </dev/null; }
+	check "file mkdir" "f mkdir local:d && [ -d '$files/d' ]"
+	check "file put: 3 MB arrive intact" "f put '$work/big' local:d/big && cmp -s '$work/big' '$files/d/big'"
+	check "file get: 3 MB come back intact" "f get local:d/big '$work/fgot' && cmp -s '$work/big' '$work/fgot'"
+	check "file ls lists the file" "f ls local:d | grep -q 'big\$'"
+	check "file stat reports the size" "f stat local:d/big | grep -q 3000000"
+	check "file put -r copies a tree" "f put -r '$work/tree' local:t && diff -r '$work/tree' '$files/t' >/dev/null"
+	check "file get -r copies it back" "f get -r local:t '$work/tree-got' && diff -r '$work/tree' '$work/tree-got' >/dev/null"
+	check "file rm -r removes the tree" "f rm -r local:t && [ ! -e '$files/t' ]"
+	check "file get refuses a symlink out of the root" "! f get local:escape/etc/passwd '$work/fgot.x' 2>/dev/null"
 }
 
 for server in $servers; do

@@ -26,8 +26,14 @@ target noisesh_ffi.o pkg : FilePath := do
   buildO (pkg.buildDir / "c" / "noisesh_ffi.o") src
     #["-I", (← getLeanIncludeDir).toString] #["-fPIC", "-O2", "-Wall", "-D_GNU_SOURCE"]
 
+target noisesh_filemode.o pkg : FilePath := do
+  let src ← inputTextFile (pkg.dir / "c" / "noisesh_filemode.c")
+  buildO (pkg.buildDir / "c" / "noisesh_filemode.o") src
+    #["-I", (← getLeanIncludeDir).toString] #["-fPIC", "-O2", "-Wall", "-D_GNU_SOURCE"]
+
 extern_lib noiseshffi pkg := do
-  buildStaticLib (pkg.staticLibDir / nameToStaticLib "noiseshffi") #[← noisesh_ffi.o.fetch]
+  buildStaticLib (pkg.staticLibDir / nameToStaticLib "noiseshffi")
+    #[← noisesh_ffi.o.fetch, ← noisesh_filemode.o.fetch]
 
 lean_exe noisesh where
   root := `Main.Noisesh
