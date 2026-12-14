@@ -5,7 +5,7 @@ After=network.target
 [Service]
 # The account this server logs clients into; omit for a systemctl --user unit.
 User=alice
-ExecStart=/usr/local/bin/noiseshd --listen 0.0.0.0:2222
+ExecStart=/usr/local/bin/noiseshd --config /etc/noisesh/noiseshd.toml
 Restart=on-failure
 NoNewPrivileges=yes
 

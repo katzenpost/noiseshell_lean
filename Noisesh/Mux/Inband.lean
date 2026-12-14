@@ -137,8 +137,9 @@ private def ended (m : Inband) : IO IO.Error := do
 /-- Open a channel of `type` and wait for the peer's answer. -/
 def «open» (m : Inband) (type : String) (params : ByteArray := .empty) : IO UInt32 := do
   let id ← m.update fun c => .ok (c.open type params)
-  let res ← m.waitThen (fun c => c.ended || ((c.find? id).bind (·.openResult)).isSome)
-    fun c => (c, (c.find? id).bind (·.openResult))
+  let (res, refused) ← m.waitThen (fun c => c.ended || c.refused || ((c.find? id).bind (·.openResult)).isSome)
+    fun c => (c, ((c.find? id).bind (·.openResult), c.refused))
+  if refused then throw (IO.userError "authentication refused")
   match res with
   | some none => return id
   | some (some e) => throw (IO.userError s!"mux: open {type}: {e}")

@@ -22,9 +22,8 @@ To install them:
 
     install -m 755 .lake/build/bin/{noisesh,noiseshd,noisesh-keygen} /usr/local/bin/
 
-These names are the same as those of noiseshell_go's and noiseshell_rust's binaries, which speak
-another protocol for now (see the README's
-[status](../README.md#status-and-compatibility)); install only one implementation on a machine.
+These names are the same as those of noiseshell_go's and noiseshell_rust's binaries; install only
+one implementation's on a machine.
 
 ## FreeBSD
 

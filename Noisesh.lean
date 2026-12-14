@@ -34,3 +34,6 @@ import Noisesh.Mux.Inband
 import Noisesh.Toml
 import Noisesh.Config
 import Noisesh.Cli.Protocol
+import Noisesh.Conn
+import Noisesh.Sess.Server
+import Noisesh.Sess.Client
