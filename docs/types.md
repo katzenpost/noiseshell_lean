@@ -16,7 +16,8 @@ The protocol's rules are in its types, so a program that breaks one does not com
 `scripts/check-axioms.sh` (`make axioms`) checks that no theorem in a `Noisesh` module depends on
 an axiom beyond Lean's own.
 
-These laws are about this implementation's current protocol. The spec's frames, channels and
-handshake (noiseshell_go's
-[docs/spec](https://github.com/katzenpost/noiseshell_go/blob/main/docs/spec/README.md)) will
-get theirs as they are ported.
+These laws are about this implementation's earlier protocol, which `noisesh` and `noiseshd` no
+longer speak; its modules stay, with their tests, until QUIC is on the spec too. The spec's
+layers (noiseshell_go's
+[docs/spec](https://github.com/katzenpost/noiseshell_go/blob/main/docs/spec/README.md)) will get
+theirs.

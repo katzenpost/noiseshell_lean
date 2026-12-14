@@ -319,6 +319,24 @@ LEAN_EXPORT lean_obj_res noisesh_file_private(b_lean_obj_arg path) {
   return lean_io_result_mk_ok(lean_box(ok ? 1 : 0));
 }
 
+/* lstat: (kind, (uid, mode)), kind 0 when the path does not exist, 1 a regular file, 2 a
+   directory, 3 anything else; mode is the permission bits. */
+LEAN_EXPORT lean_obj_res noisesh_lstat(b_lean_obj_arg path) {
+  struct stat st;
+  if (lstat(lean_string_cstr(path), &st) < 0) {
+    if (errno == ENOENT || errno == ENOTDIR)
+      return lean_io_result_mk_ok(pair(lean_box(0), pair(lean_box_uint32(0), lean_box_uint32(0))));
+    return io_errno_at(path);
+  }
+  int kind = S_ISREG(st.st_mode) ? 1 : S_ISDIR(st.st_mode) ? 2 : 3;
+  return lean_io_result_mk_ok(pair(lean_box(kind),
+      pair(lean_box_uint32((uint32_t)st.st_uid), lean_box_uint32((uint32_t)(st.st_mode & 07777)))));
+}
+
+LEAN_EXPORT lean_obj_res noisesh_getuid(void) {
+  return lean_io_result_mk_ok(lean_box_uint32((uint32_t)getuid()));
+}
+
 LEAN_EXPORT lean_obj_res noisesh_syslog(uint32_t prio, b_lean_obj_arg msg) {
   static int opened = 0;
   if (!opened) {

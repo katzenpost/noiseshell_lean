@@ -42,6 +42,10 @@ opaque spawnPipes (path : @& String) (argv envp : @& Array String) (dir : @& Str
 @[extern "noisesh_getpw"] opaque getpw : IO (String × String × String)
 /-- Owned by us and unreadable by anyone else. -/
 @[extern "noisesh_file_private"] opaque filePrivate (path : @& String) : IO Bool
+/-- `(kind, uid, mode)` of a path, not following a final symlink: kind 0 when it does not exist,
+1 a regular file, 2 a directory, 3 anything else. -/
+@[extern "noisesh_lstat"] opaque lstat (path : @& String) : IO (UInt8 × UInt32 × UInt32)
+@[extern "noisesh_getuid"] opaque getuid : IO UInt32
 @[extern "noisesh_syslog"] opaque syslog (prio : UInt32) (msg : @& String) : IO Unit
 @[extern "noisesh_ignore_sigpipe"] opaque ignoreSigpipe : IO Unit
 
