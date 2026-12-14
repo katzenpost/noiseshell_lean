@@ -43,3 +43,6 @@ lean_exe «noisesh-test» where
 
 lean_exe «noisesh-pty-test» where
   root := `Tests.PtyE2E
+
+lean_exe «noisesh-interop-peer» where
+  root := `Tests.InteropPeer

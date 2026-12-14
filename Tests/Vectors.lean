@@ -224,6 +224,76 @@ def keyFile (t : Suite) : IO Unit := do
   t.expect (KeyFile.Kdf.check { mKiB := 16, p := 4 } matches .error _) "m_kib below 8 * p refused"
   t.expect (KeyFile.Kdf.check { p := 65, mKiB := 1024 } matches .error _) "p above 64 refused"
 
+/-- Whether `r` succeeded with `v`. -/
+def okIs {α} [BEq α] (r : Except String α) (v : α) : Bool :=
+  match r with
+  | .ok x => x == v
+  | .error _ => false
+
+def framesVectors (t : Suite) : IO Unit := do
+  let j ← IO.ofExcept (Json.parse (← IO.FS.readFile "testdata/frames.json"))
+  let table (k : String) : IO (List (String × ByteArray)) := do
+    let arr ← IO.ofExcept (j.getObjValAs? (Array Json) k)
+    arr.toList.mapM fun v => do pure (← str v "name", ← hexField v "hex")
+  let params := hex "a10001"
+  let frames : List (String × Mux.Frame) := [
+    ("open", .open 1 "session" 2097152 params), ("open_no_params", .open 70000 "file" 65536 .empty),
+    ("open_ok", .openOk 1 7 2097152), ("open_err", .openErr 1 2 "no"),
+    ("data", .data 1 (bytes "hello")), ("data_empty", .data 1 .empty), ("stderr", .stderr 1 (bytes "warn")),
+    ("credit", .credit 1 32768), ("eof", .eof 1), ("eor", .eor 1), ("close", .close 4294967295),
+    ("request", .request 1 9 "exec" params), ("reply", .reply 1 9 true .empty),
+    ("reply_params", .reply 1 10 false params), ("global", .global 3 "keepalive" .empty),
+    ("global_reply", .globalReply 3 false params), ("rekey", .rekey), ("ping", .ping), ("pong", .pong),
+    ("echo_ack", .echoAck 1 ((1 : UInt64) <<< 40) ((1 : UInt64) <<< 33))]
+  let want ← table "frames"
+  t.expect (want.length == frames.length) s!"frames.json has {want.length} frames, the test {frames.length}"
+  for (name, f) in frames do
+    match want.lookup name with
+    | none => t.expect false s!"frames.json has no {name}"
+    | some b =>
+      t.expect (f.encode == b) s!"frame {name} encodes as Go's"
+      t.expect (okIs (Mux.Frame.decode b) f) s!"frame {name} decodes"
+  let requests : List (String × Mux.Request) := [
+    ("pty", .pty "xterm-256color" 80 24 640 480 [] false), ("pty_no_pixels", .pty "vt100" 80 24 0 0 [] false),
+    ("pty_modes", .pty "xterm" 80 24 0 0 [(1, 3), (3, 127), (53, 1), (72, 0), (128, 38400), (129, 38400)] false),
+    ("pty_echo_ack", .pty "xterm" 80 24 0 0 [] true), ("env", .env "GIT_PROTOCOL" "version=2"),
+    ("shell", .shell), ("exec", .exec "rsync --server --sender . /src"), ("subsystem", .subsystem "file"),
+    ("winch", .winch 132 43 0 0), ("signal", .signal "INT"), ("exit_status", .exitStatus 3),
+    ("exit_signal", .exitSignal "SEGV" true "boom"), ("exit_signal_bare", .exitSignal "KILL" false "")]
+  let want ← table "requests"
+  t.expect (want.length == requests.length) s!"frames.json has {want.length} requests, the test {requests.length}"
+  for (name, r) in requests do
+    match want.lookup name with
+    | none => t.expect false s!"frames.json has no request {name}"
+    | some b =>
+      t.expect (r.encode == b) s!"request {name} encodes as Go's"
+      t.expect (okIs (Mux.Request.decode r.name b) r) s!"request {name} decodes"
+  for (user, b) in ← table "hello" do
+    t.expect (Mux.encodeHello user == .ok b) s!"hello {user.quote} encodes as Go's"
+    t.expect (Mux.decodeHello b == .ok user) s!"hello {user.quote} decodes"
+  -- decoding follows Go's: absent fields are zero, unknown ones and oversized payloads refused
+  t.expect (okIs (Mux.Frame.decode (hex "a2000401a0")) (.data 0 .empty)) "absent fields are zero"
+  t.expect (Mux.Frame.decode (hex "a2000701a20001050a") matches .error _) "unknown body field refused"
+  t.expect (Mux.Frame.decode (hex "a2001301a0") matches .error _) "unknown kind refused"
+  t.expect (Mux.Frame.decode (hex "a2000601a200011b0000000100000000") matches .error _) "credit beyond 32 bits refused"
+  t.expect (Mux.Frame.decode (Mux.Frame.data 1 (ByteArray.mk (Array.replicate 32769 0))).encode matches .error _)
+    "data beyond 32768 bytes refused"
+  t.expect (okIs (Mux.Request.decode "exec" .empty) (.exec "")) "empty params are the zero request"
+  t.expect (Mux.decodeHello (hex "a1006164") == .ok "d") "the spec's hello vector"
+  t.expect (Mux.decodeHello (hex "a10060") matches .error _) "an empty user is refused"
+  let batch := #[Mux.Frame.ping, .data 3 (bytes "x"), .close 3]
+  t.expect (okIs (Mux.decodeBatch (Mux.encodeBatch batch)) batch) "a record's frames round trip"
+  -- records: a rekey on both sides keeps them in step, with the nonce back at 0
+  let cs : Record.CipherState := { cipher := .chaChaPoly, k := Vector.replicate 32 7 }
+  let (c1, s1) ← IO.ofExcept ((cs.encrypt (bytes "one")).mapError IO.userError)
+  let (p1, r1) ← IO.ofExcept ((cs.decrypt c1).mapError IO.userError)
+  t.expect (p1 == bytes "one" && s1.n == 1 && r1.n == 1) "a record opens under the peer's state"
+  let (s2, r2) := (s1.rekey, r1.rekey)
+  t.expect (s2.n == 0 && s2.k != s1.k && s2.k == r2.k) "rekey changes the key and resets the nonce"
+  let (c2, _) ← IO.ofExcept ((s2.encrypt (bytes "two")).mapError IO.userError)
+  t.expect ((r2.decrypt c2).map (·.1) == .ok (bytes "two")) "records open after both rekey"
+  t.expect (r1.decrypt c2 matches .error _) "a record under the new key does not open under the old"
+
 def run : IO Nat := do
   let t ← Suite.new "vectors"
   xchacha t
@@ -232,6 +302,7 @@ def run : IO Nat := do
   cbor t
   handshake t
   keyFile t
+  framesVectors t
   t.finish
 
 end Tests.Vectors
