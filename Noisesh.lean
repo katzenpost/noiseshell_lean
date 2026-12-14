@@ -37,3 +37,4 @@ import Noisesh.Cli.Protocol
 import Noisesh.Conn
 import Noisesh.Sess.Server
 import Noisesh.Sess.Client
+import Noisesh.Forward

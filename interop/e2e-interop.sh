@@ -15,7 +15,8 @@
 # through cat; a command killed by a signal; a pty (-tt); a variable passed
 # with -o SendEnv; a client whose key is not authorized (refused, exit 255);
 # an unknown host under StrictHostKeyChecking=yes (refused before dialing)
-# and under accept-new (recorded).
+# and under accept-new (recorded); and the forwards -L, -R and -D (SOCKS5),
+# each carrying bytes both ways to a one-shot nc target.
 set -eu
 
 go_repo=
@@ -82,6 +83,40 @@ if [ -n "$rust_repo" ]; then
 	printf 'host_key = "%s"\nprotocols = "%s"\nsandbox = "best-effort"\n[[listener]]\ntransport = "tcp"\nlisten = "127.0.0.1:%s"\nprotocol = "pq"\n' \
 		"$work/host_key" "$work/rust-protocols" "$port" >"$work/rust-noiseshd.toml"
 fi
+
+fwd_port=$((port + 100))
+
+# Whether something listens on 127.0.0.1:<port>, without connecting to it.
+listening() {
+	{ sockstat -4 -l 2>/dev/null || ss -ltn 2>/dev/null; } | grep -q "127\.0\.0\.1:$1 "
+}
+
+# forward_check <what> <client command> <flag> <kind: local|remote|socks>: a forward
+# from a fresh port to a one-shot target that greets and records what it got.
+forward_check() {
+	fwd_port=$((fwd_port + 2))
+	lport=$fwd_port tport=$((fwd_port + 1))
+	rm -f "$work/target.got"
+	printf 'hello-target\n' | nc -l 127.0.0.1 "$tport" >"$work/target.got" &
+	target_pid=$!
+	case $4 in
+	local) spec="-L 127.0.0.1:$lport:127.0.0.1:$tport" ;;
+	remote) spec="-R 127.0.0.1:$lport:127.0.0.1:$tport" ;;
+	socks) spec="-D 127.0.0.1:$lport" ;;
+	esac
+	$2 -N $spec local </dev/null 2>"$work/fwd.err" &
+	fwd_pid=$!
+	for _ in $(seq 600); do listening "$lport" && listening "$tport" && break; sleep 0.1; done
+	if [ "$4" = socks ]; then
+		got=$(printf 'from-client\n' | nc -N -X 5 -x "127.0.0.1:$lport" 127.0.0.1 "$tport" 2>/dev/null || true)
+	else
+		got=$(printf 'from-client\n' | nc -N 127.0.0.1 "$lport" 2>/dev/null || true)
+	fi
+	for _ in $(seq 50); do kill -0 "$target_pid" 2>/dev/null || break; sleep 0.1; done
+	kill "$target_pid" "$fwd_pid" 2>/dev/null || true
+	wait "$target_pid" "$fwd_pid" 2>/dev/null || true
+	check "$1" "[ \"$got\" = hello-target ] && grep -q from-client '$work/target.got'"
+}
 
 failures=0
 check() {
@@ -162,6 +197,9 @@ scenarios() {
 	$c -oStrictHostKeyChecking=accept-new local true </dev/null 2>/dev/null
 	check "accept-new records the host key, which then pins it" \
 		"grep -q '127.0.0.1:$port' '$kh' && $c -oStrictHostKeyChecking=yes local true </dev/null"
+	forward_check "-L carries bytes both ways" "$c" -L local
+	forward_check "-R carries bytes both ways" "$c" -R remote
+	forward_check "-D (SOCKS5) carries bytes both ways" "$c" -D socks
 }
 
 for server in $servers; do

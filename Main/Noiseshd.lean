@@ -1,6 +1,7 @@
 import Noisesh.Conn
 import Noisesh.Sess.Server
 import Noisesh.Server
+import Noisesh.Forward
 
 /-! # noiseshd: the server
 
@@ -75,10 +76,18 @@ def serveConn (P : Uproar.Protocol) (inst : Instance) (static : Uproar.KeyPair) 
   | .ok () =>
     log s!"authenticated user={a.user} key={fp}"
     let m ← Mux.Inband.start a.conn a.reader a.session
+    let policy : Forward.Policy :=
+      { allowLocal := loaded.cfg.allowLocal, allowRemote := loaded.cfg.allowRemote,
+        gatewayPorts := loaded.cfg.gatewayPorts }
+    m.serveGlobals
+    discard <| IO.asTask (prio := .dedicated) (Forward.serveGlobals m policy log)
     try
       repeat
-        let (ch, type, _) ← m.nextIncoming
-        if type == "session" then
+        let (ch, type, params) ← m.nextIncoming
+        if type == "direct_tcp" then
+          discard <| IO.asTask (prio := .dedicated) do
+            try Forward.openDirect m policy ch params log catch e => log s!"direct_tcp: {e}"
+        else if type == "session" then
           m.accept ch
           discard <| IO.asTask (prio := .dedicated) do
             try Sess.serve m ch { user := account, home, shell, acceptEnv := loaded.cfg.acceptEnv, log }

@@ -80,6 +80,15 @@ structure Core where
   /-- Set when the peer broke the protocol; the connection must close. -/
   violation : Option String := none
   pongs : Nat := 0
+  /-- Whether the peer's `global` requests are queued for this side to answer (a server that
+  forwards); otherwise each is answered `false`. -/
+  servesGlobals : Bool := false
+  /-- The peer's `global` requests not yet taken: id, kind, params. -/
+  globals : Array (UInt32 × String × ByteArray) := #[]
+  nextGlobal : UInt32 := 1
+  /-- Our `global` requests awaiting their reply, and the replies that came: id, ok, params. -/
+  pendingGlobals : Array UInt32 := #[]
+  globalReplies : Array (UInt32 × Bool × ByteArray) := #[]
   /-- A `rekey` arrived: the receiving cipher state rekeys after this record. -/
   rekeyIn : Bool := false
   /-- The server sent `refused`. -/
@@ -337,7 +346,35 @@ def takeReply (c : Core) (id : UInt32) (rid : Nat) : Core × Option (Bool × Byt
 /-- The oldest channel the peer opened that is waiting for accept or reject. -/
 def takeIncoming (c : Core) : Option Channel := c.incoming[0]?.bind c.find?
 
+/-- Take the oldest channel the peer opened off the waiting list, to accept or reject it. -/
+def popIncoming (c : Core) : Core × Option Channel :=
+  match c.incoming[0]? with
+  | some id => ({ c with incoming := c.incoming.extract 1 c.incoming.size }, c.find? id)
+  | none => (c, none)
+
 def ping (c : Core) : Core := { c with out := c.out.push .ping }
+
+/-- Send a `global` request; its id is returned. -/
+def global (c : Core) (kind : String) (params : ByteArray) : Core × UInt32 :=
+  let gid := c.nextGlobal
+  ({ c with nextGlobal := gid + 1, pendingGlobals := c.pendingGlobals.push gid,
+            out := c.out.push (.global gid kind params) }, gid)
+
+/-- The reply to our `global` request `gid`, once it came. -/
+def takeGlobalReply (c : Core) (gid : UInt32) : Core × Option (Bool × ByteArray) :=
+  match c.globalReplies.find? (·.1 == gid) with
+  | some (_, ok, p) => ({ c with globalReplies := c.globalReplies.filter (·.1 != gid) }, some (ok, p))
+  | none => (c, none)
+
+/-- The peer's oldest `global` request not yet taken. -/
+def takeGlobal (c : Core) : Core × Option (UInt32 × String × ByteArray) :=
+  match c.globals[0]? with
+  | some g => ({ c with globals := c.globals.extract 1 c.globals.size }, some g)
+  | none => (c, none)
+
+/-- Answer the peer's `global` request `gid`. -/
+def replyGlobal (c : Core) (gid : UInt32) (ok : Bool) (params : ByteArray := .empty) : Core :=
+  { c with out := c.out.push (.globalReply gid ok params) }
 
 /-- The frames to send now, taken out of the core. -/
 def takeOut (c : Core) : Core × Array Frame := ({ c with out := #[] }, c.out)
@@ -414,8 +451,14 @@ def receive (c : Core) (f : Frame) : Core :=
         c.set { ch with newestEcho := seq.toNat, marks := kept ++ [(pos, seq.toNat)] }
   | .ping => { c with out := c.out.push .pong }
   | .pong => { c with pongs := c.pongs + 1 }
-  | .global gid _ _ => { c with out := c.out.push (.globalReply gid false .empty) }
-  | .globalReply .. => c
+  | .global gid kind params =>
+    if c.servesGlobals then { c with globals := c.globals.push (gid, kind, params) }
+    else { c with out := c.out.push (.globalReply gid false .empty) }
+  | .globalReply gid ok params =>
+    if c.pendingGlobals.contains gid then
+      { c with pendingGlobals := c.pendingGlobals.filter (· != gid),
+               globalReplies := c.globalReplies.push (gid, ok, params) }
+    else c
   | .rekey => { c with rekeyIn := true }
   | .refused => { c with refused := true }
 

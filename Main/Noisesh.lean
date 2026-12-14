@@ -1,10 +1,12 @@
 import Noisesh.Conn
 import Noisesh.Sess.Client
 import Noisesh.Passphrase
+import Noisesh.Forward
 
 /-! # noisesh: the client
 
-    noisesh [-46qTtv] [-i identity] [-l user] [-o option] [-p port] [user@]destination [command...]
+    noisesh [-46NqTtv] [-D [bind:]port] [-i identity] [-L [bind:]port:host:hostport] [-l user]
+            [-o option] [-p port] [-R [bind:]port:host:hostport] [user@]destination [command...]
 
 The destination is a `[[host]]` name in `config.toml`, or `host` or `host:port` (port 7447 by
 default) with the `[defaults]` protocol. The identity is `-i`, the host's `identity`, or
@@ -13,7 +15,8 @@ the terminal. `-o StrictHostKeyChecking=ask|accept-new|yes|no` sets the host key
 default) and `-o SendEnv=NAME` passes a variable (wildcard patterns are not supported); other
 `-o` options, such as `ControlMaster`, are accepted and ignored: connection sharing is not
 implemented. `-T` never asks for a pty, `-tt` always, `-t` when stdin is a terminal. Other ssh
-flags are refused. Only the TCP transport is implemented. Exit codes are the remote
+flags are refused. `-L`, `-R` and `-D` forward TCP (spec section 5.2) and `-N` runs no command.
+Only the TCP transport is implemented. Exit codes are the remote
 command's, `128 + signal`, or 255 when the connection or session failed. -/
 
 open Noisesh
@@ -27,9 +30,14 @@ structure Invocation where
   noPty : Bool := false
   forceTty : Nat := 0
   command : String := ""
+  localForwards : Array String := #[]
+  remoteForwards : Array String := #[]
+  dynamicForwards : Array String := #[]
+  noCommand : Bool := false
 
 def usage : String :=
-  "usage: noisesh [-46qTtv] [-i identity] [-l user] [-o option] [-p port] [user@]destination [command...]"
+  "usage: noisesh [-46NqTtv] [-D [bind:]port] [-i identity] [-L [bind:]port:host:hostport] [-l user]\n" ++
+  "               [-o option] [-p port] [-R [bind:]port:host:hostport] [user@]destination [command...]"
 
 def splitOption (s : String) : String × String :=
   match s.splitOn "=" with
@@ -58,7 +66,7 @@ where
   cluster (inv : Invocation) : List Char → List String → Except String Invocation
     | [], rest => parseInv inv rest
     | c :: cs, rest =>
-      if "lpoi".toList.contains c then
+      if "lpoiLRD".toList.contains c then
         let (val, rest') := if cs.isEmpty then (rest.head?, rest.drop 1) else (some (String.ofList cs), rest)
         match val with
         | none => throw s!"option -{c} requires an argument"
@@ -69,10 +77,14 @@ where
               | some n => if 1 ≤ n && n ≤ 65535 then pure { inv with port := n } else throw s!"bad port {v.quote}"
               | none => throw s!"bad port {v.quote}"
             | 'o' => pure { inv with options := inv.options.push (splitOption v) }
+            | 'L' => pure { inv with localForwards := inv.localForwards.push v }
+            | 'R' => pure { inv with remoteForwards := inv.remoteForwards.push v }
+            | 'D' => pure { inv with dynamicForwards := inv.dynamicForwards.push v }
             | _ => pure { inv with identities := inv.identities.push v }
           parseInv inv rest'
       else if "46qv".toList.contains c then cluster inv cs rest
       else if c == 'T' then cluster { inv with noPty := true } cs rest
+      else if c == 'N' then cluster { inv with noCommand := true } cs rest
       else if c == 't' then cluster { inv with forceTty := min 2 (inv.forceTty + 1) } cs rest
       else throw s!"unsupported option -{c}"
 
@@ -107,6 +119,25 @@ def connect (P : Uproar.Protocol) (inst : Instance) (inv : Invocation) (address 
     (identity : Uproar.KeyPair) (policy : Conn.Policy) (dir : System.FilePath) : IO UInt32 := do
   let d ← Conn.dial P inst address identity user (dir / Config.knownHostsFile) policy confirmHost
   let m ← Mux.Inband.start d.conn d.reader d.session
+  -- forwards: -L and -D listen here, -R asks the server, whose forwarded_tcp opens come back
+  for s in inv.localForwards do Forward.startLocal m (← IO.ofExcept ((Forward.parseSpec s).mapError IO.userError))
+  for s in inv.dynamicForwards do Forward.startLocal m (← IO.ofExcept ((Forward.parseDynamic s).mapError IO.userError))
+  let mut remotes := #[]
+  for s in inv.remoteForwards do
+    let sp ← IO.ofExcept ((Forward.parseSpec s).mapError IO.userError)
+    let bound ← Forward.startRemote m sp
+    if sp.bindPort == 0 then IO.eprintln s!"Allocated port {bound} for remote forward to {sp.host}:{sp.port}"
+    remotes := remotes.push (sp.bindAddr, bound, sp)
+  let forwards := remotes
+  discard <| IO.asTask (prio := .dedicated) do
+    repeat
+      let (ch, type, params) ← m.nextIncoming
+      if type == "forwarded_tcp" then
+        discard <| IO.asTask (prio := .dedicated) (Forward.openForwarded m forwards ch params)
+      else m.reject ch 1 s!"unknown channel type {type.quote}"
+  if inv.noCommand then
+    m.waitThen (fun c => c.ended) fun c => (c, ())
+    return 255
   let tty ← FFI.isatty 0
   -- ssh's rules: -T never, -tt always, -t when stdin is a terminal, else an interactive shell
   -- on a terminal

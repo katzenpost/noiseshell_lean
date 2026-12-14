@@ -179,15 +179,19 @@ structure Server where
   acceptEnv : Array String := #["GIT_PROTOCOL"]
   sandbox : String := "required"
   sandboxAllowPartial : Array String := #[]
+  /-- The `[forwarding]` table: `direct_tcp`, `tcpip_forward`, and remote forwards off loopback. -/
+  allowLocal : Bool := true
+  allowRemote : Bool := true
+  gatewayPorts : Bool := false
 
-/-- `noiseshd.toml` at `path`. The `[file]` and `[forwarding]` tables are checked for their keys
-but not used yet. -/
+/-- `noiseshd.toml` at `path`. The `[file]` table is checked for its keys but not used yet. -/
 def decodeServer (path : System.FilePath) (text : String) : Except String Server := do
   let t ← parse text
   t.only "server config" ["listener", "host_key", "accept_env", "sandbox", "sandbox_allow_partial",
     "file", "forwarding"]
   (← t.table "file").only "[file]" ["root", "read_only", "allow", "deny"]
-  (← t.table "forwarding").only "[forwarding]" ["allow_local", "allow_remote", "gateway_ports"]
+  let fwd ← t.table "forwarding"
+  fwd.only "[forwarding]" ["allow_local", "allow_remote", "gateway_ports"]
   let base := path.parent.getD "."
   let listeners ← (← t.tables "listener").zipIdx.mapM fun (l, i) => do
     l.only "[[listener]]" ["transport", "listen", "protocol", "daemon", "state_dir"]
@@ -203,7 +207,10 @@ def decodeServer (path : System.FilePath) (text : String) : Except String Server
     throw s!"config: unknown sandbox policy: {sandbox.quote} (want \"required\" or \"best-effort\")"
   let hk ← t.str "host_key" "/etc/noisesh/host_key"
   return { listeners, hostKey := hk, acceptEnv := (← t.strs "accept_env").getD #["GIT_PROTOCOL"],
-           sandbox, sandboxAllowPartial := (← t.strs "sandbox_allow_partial").getD #[] }
+           sandbox, sandboxAllowPartial := (← t.strs "sandbox_allow_partial").getD #[],
+           allowLocal := (← fwd.bool "allow_local").getD true,
+           allowRemote := (← fwd.bool "allow_remote").getD true,
+           gatewayPorts := (← fwd.bool "gateway_ports").getD false }
 
 /-! ## Host lines -/
 
