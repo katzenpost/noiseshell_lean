@@ -12,6 +12,7 @@ import Tests.Quic
 import Tests.Rejects
 import Tests.Axioms
 import Tests.Vectors
+import Tests.ChannelVectors
 
 open Noisesh Uproar
 
@@ -22,7 +23,7 @@ def main (args : List String) : IO UInt32 := do
       ("frame", Tests.Frame.run), ("secure", Tests.Secure.run), ("keys", Tests.Keys.run),
       ("server", Tests.Server.run), ("client", Tests.Client.run), ("ffi", Tests.FFI.run),
       ("loopback", Tests.Loopback.run), ("net", Tests.Net.run),
-      ("quic", Tests.Quic.run), ("vectors", Tests.Vectors.run)].filter (args.isEmpty || args.contains ·.1) do
+      ("quic", Tests.Quic.run), ("vectors", Tests.Vectors.run), ("channels", Tests.ChannelVectors.run)].filter (args.isEmpty || args.contains ·.1) do
     let n ← try test catch e => IO.println s!"  FAIL {name}: {e}"; pure 1
     (← IO.getStdout).flush
     failed := failed + n

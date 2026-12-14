@@ -79,9 +79,14 @@ noisesh 127.0.0.1 uname -a        # over QUIC; --tcp-listen and --tcp for TCP
   bodies and hello, encoded and decoded as Go's are.
 - `Noisesh/Record.lean`: transport cipher states with the spec's rekey, length-prefixed records,
   and the handshake over a byte stream.
+- `Noisesh/Mux/Chan.lean`, `Noisesh/Mux/Core.lean`, `Noisesh/Mux/Inband.lean`: the in-band
+  multiplexer: a channel's lifecycle (a port of Go's `chanfsm`), the multiplexer as a pure state
+  machine (ids, windows and credit, half-close, requests, echo markers), and its run over a
+  connection.
 - `Noisesh/Cli/Key.lean`: `noisesh-keygen key`, with noiseshell_go's subcommands and flags.
 - `Main/`: `noisesh`, `noiseshd` and `noisesh-keygen`.
-- `Tests/`: unit tests, the spec's vectors (`Vectors.lean`), programs that must not compile
+- `Tests/`: unit tests, the spec's vectors (`Vectors.lean`,
+  `ChannelVectors.lean`), programs that must not compile
   (`Rejects.lean`), the axioms of the main results (`Axioms.lean`), the pty end-to-end driver and
   the interop peer (`InteropPeer.lean`).
 - `testdata/`: noiseshell_go's test vectors, with their provenance.
@@ -99,8 +104,8 @@ The source of truth is noiseshell_go's
 [docs/spec](https://github.com/katzenpost/noiseshell_go/blob/main/docs/spec/README.md) and its
 design, [docs/PLAN.md](https://github.com/katzenpost/noiseshell_go/blob/main/docs/PLAN.md), whose
 section 13 has all three implementations checked against shared test vectors and a live interop
-matrix. This implementation follows it for protocol strings, the handshake, key files, frames and
-records so far; its sessions do not follow it yet.
+matrix. This implementation follows it for protocol strings, the handshake, key files, frames,
+records and the in-band multiplexer so far; `noisesh` and `noiseshd` do not use them yet.
 
 ## Status and compatibility
 
@@ -114,7 +119,10 @@ lean_quic (QUIC, with lean_tls for TLS 1.3) and [Cryptlib](https://github.com/ka
 - **Spec layers done:** protocol strings (spec section 1), the `XX` and `pqXX` handshakes over
   `x25519` and `MLKEM768-X25519` with their prologue and per-stream keys (sections 2 and 3), and
   key files and fingerprints (section 7), as a library and `noisesh-keygen key`; frames, session
-  request bodies, the hello and records over a byte stream (sections 2 and 4.1), as a library.
+  request bodies, the hello, records over a byte stream and the in-band multiplexer (sections 2
+  and 4.1), as a library. Not yet: the native (QUIC) multiplexer, the send clock's batching
+  (frames leave as soon as they are made), sending `rekey`, and the session, forwarding and file
+  channels.
   Other hpqc schemes are named and parsed but not run.
 - **Wire and files of `noisesh` and `noiseshd`:** still their own. Their handshake is `pqXX`
   with a hedged ML-KEM-768 + X25519 KEM and BLAKE2s, where the spec's is
@@ -126,22 +134,28 @@ lean_quic (QUIC, with lean_tls for TLS 1.3) and [Cryptlib](https://github.com/ka
   files, known hosts and authorized keys have formats of their own, not the spec's PEM and TOML.
 - **Interoperates with:** noiseshell_go (commit `28e2379`) and noiseshell_rust (`c0169e0`) for key
   files: `interop/keyfile-interop.sh` has each `noisesh-keygen` write keys that the other two
-  read and re-encrypt, with the same public key and fingerprints in all three; and noiseshell_go
-  for the handshake: `interop/session-interop.sh` runs live `XX` and `pqXX` handshakes over TCP
-  with each implementation in each role, with the hello, and both report the same handshake
-  hash. Sessions do not interoperate yet.
+  read and re-encrypt, with the same public key and fingerprints in all three; and both for the
+  handshake and the in-band multiplexer: `interop/session-interop.sh` runs live `XX` and `pqXX`
+  handshakes over TCP with each implementation in each role, each followed by the exchange Go's
+  and Rust's interop peers run (3 MiB echoed through credit windows, a request and reply, a
+  ping, a close). With the AES-GCM suites it runs only the handshake, with Go: Cryptlib's
+  AES-GCM is too slow for that exchange within the peers' 60 s deadline. `noisesh` and
+  `noiseshd` sessions do not interoperate yet.
 - **Test vectors:** noiseshell_go's `noise/testdata/handshake.json` (both `XX` transcripts byte
   for byte; the `pqXX` entry's static keys and prologue) and `keyfile/testdata/vectors.json`
   (both key files byte for byte), copied into `testdata/`; every frame kind, request body and the
-  hello as Go's encoder writes them (`testdata/frames.json`); the spec's fixed vectors of
-  sections 2 to 4; draft-irtf-cfrg-xchacha's HChaCha20 and XChaCha20-Poly1305 vectors.
+  hello as Go's encoder writes them (`testdata/frames.json`); 17 of the 19 channel frame
+  sequences of Go's `testdata/interop/channel.json` (the two that need the session server wait
+  for it); the spec's fixed vectors of sections 2 to 4; draft-irtf-cfrg-xchacha's HChaCha20 and
+  XChaCha20-Poly1305 vectors.
   `testdata/README.md` says what each checks.
 
 The port goes in steps: key files, protocol strings and noiseshell_go's handshake vectors byte
-for byte, then frames and live handshakes with Go (done); then channels against Go's channel
-vectors, with live session interop against Go and Rust over tcp and quic in CI; then sessions
-and the end-to-end scenarios; then the agent, privilege separation, forwarding, file mode and
-predictive echo. This section changes with each step.
+for byte, then frames, the in-band multiplexer and live sessions with Go and Rust over TCP (done);
+then QUIC (its TLS exporter and an unpinned server key need lean_tls changes); then `noisesh`
+and `noiseshd` on the spec, with exec, pty and exit status, and the end-to-end scenarios; then
+the agent, privilege separation, forwarding, file mode and predictive echo. This section changes
+with each step.
 
 ## Testing
 
@@ -156,7 +170,7 @@ vectors` runs only the vector suite (any suite names select those suites).
 
     interop/vectors.sh ../noiseshell_go                                   # testdata/ is Go's
     interop/keyfile-interop.sh ../noiseshell_go [../noiseshell_rust]     # needs Go, and Rust for the third
-    interop/session-interop.sh ../noiseshell_go                           # live handshakes, needs Go
+    interop/session-interop.sh ../noiseshell_go [../noiseshell_rust]     # live sessions, needs Go
 
 `vectors.sh` and `session-interop.sh` copy small Go programs into the checkout's `cmd/`, so point
 them at a scratch checkout. CI runs them against the commits pinned in
