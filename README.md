@@ -18,12 +18,12 @@ other by its static public key.
 
 Their sessions use this implementation's own protocol and key formats, which predate the
 specification, so `noisesh` and `noiseshd` work only with each other, not with noiseshell_go or
-[noiseshell_rust](https://github.com/katzenpost/noiseshell_rust). The spec's key files are
-here: `noisesh-keygen key` writes and reads them as Go's and Rust's do, but nothing uses them
-yet. There are no config files, no SOCKS transport, no port forwarding, no file mode, no
-connection master, no agent, no privilege separation and not the ssh flags that rsync and git
-use. There is no security review. If you need
-a remote shell today, use [OpenSSH](https://www.openssh.com/).
+[noiseshell_rust](https://github.com/katzenpost/noiseshell_rust). The spec's key files,
+protocol files and known hosts are here: `noisesh-keygen key`, `protocol` and `host add` write
+and read them as Go's and Rust's do, but `noisesh` and `noiseshd` do not use them yet. They have
+no SOCKS transport, no port forwarding, no file mode, no connection master, no agent, no
+privilege separation and not the ssh flags that rsync and git use. There is no security review.
+If you need a remote shell today, use [OpenSSH](https://www.openssh.com/).
 
 ## Fastest path
 
@@ -83,7 +83,10 @@ noisesh 127.0.0.1 uname -a        # over QUIC; --tcp-listen and --tcp for TCP
   multiplexer: a channel's lifecycle (a port of Go's `chanfsm`), the multiplexer as a pure state
   machine (ids, windows and credit, half-close, requests, echo markers), and its run over a
   connection.
-- `Noisesh/Cli/Key.lean`: `noisesh-keygen key`, with noiseshell_go's subcommands and flags.
+- `Noisesh/Toml.lean`, `Noisesh/Config.lean`: a strict TOML reader and the spec's files: protocol
+  files, `known_hosts.toml`, `authorized.toml`, `config.toml`, `noiseshd.toml` and host lines.
+- `Noisesh/Cli/Key.lean`, `Noisesh/Cli/Protocol.lean`: `noisesh-keygen key`, `protocol` and
+  `host add`, with noiseshell_go's subcommands and flags.
 - `Main/`: `noisesh`, `noiseshd` and `noisesh-keygen`.
 - `Tests/`: unit tests, the spec's vectors (`Vectors.lean`,
   `ChannelVectors.lean`), programs that must not compile
@@ -118,7 +121,9 @@ lean_quic (QUIC, with lean_tls for TLS 1.3) and [Cryptlib](https://github.com/ka
   the unit tests, the axiom check and the interop scripts on Ubuntu.
 - **Spec layers done:** protocol strings (spec section 1), the `XX` and `pqXX` handshakes over
   `x25519` and `MLKEM768-X25519` with their prologue and per-stream keys (sections 2 and 3), and
-  key files and fingerprints (section 7), as a library and `noisesh-keygen key`; frames, session
+  key files and fingerprints (section 7), as a library and `noisesh-keygen key`; the client and
+  server files and host lines (section 9), as a library and `noisesh-keygen protocol` and `host
+  add`; frames, session
   request bodies, the hello, records over a byte stream and the in-band multiplexer (sections 2
   and 4.1), as a library. Not yet: the native (QUIC) multiplexer, the send clock's batching
   (frames leave as soon as they are made), sending `rekey`, and the session, forwarding and file
@@ -132,15 +137,19 @@ lean_quic (QUIC, with lean_tls for TLS 1.3) and [Cryptlib](https://github.com/ka
   carries one stream and authenticates the server a second time with an ML-DSA-65 certificate,
   where the spec has a stream per channel and binds the handshake to the TLS exporter. Their key
   files, known hosts and authorized keys have formats of their own, not the spec's PEM and TOML.
-- **Interoperates with:** noiseshell_go (commit `28e2379`) and noiseshell_rust (`c0169e0`) for key
-  files: `interop/keyfile-interop.sh` has each `noisesh-keygen` write keys that the other two
-  read and re-encrypt, with the same public key and fingerprints in all three; and both for the
-  handshake and the in-band multiplexer: `interop/session-interop.sh` runs live `XX` and `pqXX`
-  handshakes over TCP with each implementation in each role, each followed by the exchange Go's
-  and Rust's interop peers run (3 MiB echoed through credit windows, a request and reply, a
-  ping, a close). With the AES-GCM suites it runs only the handshake, with Go: Cryptlib's
-  AES-GCM is too slow for that exchange within the peers' 60 s deadline. `noisesh` and
-  `noiseshd` sessions do not interoperate yet.
+- **Interoperates with:** noiseshell_go (commit `28e2379`) and noiseshell_rust (`c0169e0`):
+  - key files, protocol files and host lines: `interop/keyfile-interop.sh` has each
+    `noisesh-keygen` write keys that the other two read and re-encrypt, with the same public key
+    and fingerprints in all three; write protocol files that all three show as the same protocol
+    string; and `host add` a line Go's `noiseshd host-line` prints, reporting the same pin.
+    noiseshell_rust at that commit keeps its files under the XDG directories, not the spec's
+    `~/.noisesh`, so the script compares the files, not where each puts them;
+  - the handshake and the in-band multiplexer: `interop/session-interop.sh` runs live `XX` and
+    `pqXX` handshakes over TCP with each implementation in each role, each followed by the
+    exchange Go's and Rust's interop peers run (3 MiB echoed through credit windows, a request
+    and reply, a ping, a close). With the AES-GCM suites it runs only the handshake, with Go:
+    Cryptlib's AES-GCM is too slow for that exchange within the peers' 60 s deadline;
+  - not yet: sessions between `noisesh` and `noiseshd` of different implementations.
 - **Test vectors:** noiseshell_go's `noise/testdata/handshake.json` (both `XX` transcripts byte
   for byte; the `pqXX` entry's static keys and prologue) and `keyfile/testdata/vectors.json`
   (both key files byte for byte), copied into `testdata/`; every frame kind, request body and the
@@ -169,7 +178,7 @@ The end-to-end tests run over QUIC; set `TRANSPORT=tcp` to run them over TCP. `n
 vectors` runs only the vector suite (any suite names select those suites).
 
     interop/vectors.sh ../noiseshell_go                                   # testdata/ is Go's
-    interop/keyfile-interop.sh ../noiseshell_go [../noiseshell_rust]     # needs Go, and Rust for the third
+    interop/keyfile-interop.sh ../noiseshell_go [../noiseshell_rust]     # key, protocol files, host lines
     interop/session-interop.sh ../noiseshell_go [../noiseshell_rust]     # live sessions, needs Go
 
 `vectors.sh` and `session-interop.sh` copy small Go programs into the checkout's `cmd/`, so point

@@ -31,3 +31,6 @@ import Noisesh.Record
 import Noisesh.Mux.Chan
 import Noisesh.Mux.Core
 import Noisesh.Mux.Inband
+import Noisesh.Toml
+import Noisesh.Config
+import Noisesh.Cli.Protocol

@@ -81,6 +81,12 @@ ready known-hosts line for this server, see [Known hosts](#known-hosts).
 
 `noisesh-keygen` never overwrites an existing key file.
 
+The spec's files, which `noisesh` and `noiseshd` do not use yet, have subcommands of their own,
+with noiseshell_go's flags: `noisesh-keygen key new|pub|fingerprint|passwd`, `protocol
+new|show|import` and `host add`. noiseshell_go's
+[docs/setup.md](https://github.com/katzenpost/noiseshell_go/blob/main/docs/setup.md) describes
+them.
+
 ## Run the server
 
     noiseshd --listen 0.0.0.0:2222
