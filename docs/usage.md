@@ -60,7 +60,17 @@ listen    = "127.0.0.1:7447"
 protocol  = "pq.toml"            # relative to this file
 ```
 
-`accept_env` lists the variables a client may set (default `["GIT_PROTOCOL"]`). The protocol
+`accept_env` lists the variables a client may set (default `["GIT_PROTOCOL"]`). The
+`[forwarding]` table sets what clients may forward:
+
+```toml
+[forwarding]
+allow_local   = true    # direct_tcp: the client's -L and -D
+allow_remote  = true    # tcpip_forward: the client's -R
+gateway_ports = false   # remote forwards bind loopback only
+```
+
+Forwarded connections are made as the account the server runs as. The protocol
 file's scheme must be the host key's. Only `tcp` listeners are implemented.
 
 `noiseshd` serves the account it runs as: the hello must name that account, and the client's
@@ -83,7 +93,8 @@ Every role runs in the one process: there is no privilege separation yet.
 
 ## The client
 
-    noisesh [-46qTtv] [-i identity] [-l user] [-o option] [-p port] [user@]destination [command...]
+    noisesh [-46NqTtv] [-D [bind:]port] [-i identity] [-L [bind:]port:host:hostport] [-l user]
+            [-o option] [-p port] [-R [bind:]port:host:hostport] [user@]destination [command...]
 
 Pin the server first, from its host line:
 
@@ -117,6 +128,10 @@ passphrase first, then by asking on the terminal.
 | `-t`, `-tt`, `-T` | a pty when stdin is a terminal, always, never; by default only for a shell on a terminal |
 | `-o StrictHostKeyChecking=…` | `ask` (default: prompts on the terminal), `accept-new`, `yes`, `no`, for an address not in `known_hosts.toml`; a known address whose key differs is refused under every policy |
 | `-o SendEnv=NAME` | pass the variable `NAME` (no wildcards); the server takes it if `accept_env` lists it |
+| `-L [bind:]port:host:hostport` | listen on `bind:port` here (loopback by default, `*` every interface) and forward each connection to `host:hostport` through the server |
+| `-R [bind:]port:host:hostport` | ask the server to listen on `bind:port` and forward each connection back to `host:hostport` from here; port 0 lets the server pick, and `noisesh` prints the port |
+| `-D [bind:]port` | a SOCKS5 proxy here (CONNECT, no authentication) whose connections go out through the server |
+| `-N` | run no command: keep the connection for its forwards until it ends |
 | `-4`, `-6`, `-q`, `-v`, other `-o` | accepted and ignored |
 
 `noisesh` exits with the remote command's status, `128 +` the signal number of a command killed

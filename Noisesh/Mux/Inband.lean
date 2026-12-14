@@ -147,7 +147,7 @@ def «open» (m : Inband) (type : String) (params : ByteArray := .empty) : IO UI
 
 /-- Wait for the peer to open a channel: its id, type and params, not yet accepted. -/
 def nextIncoming (m : Inband) : IO (UInt32 × String × ByteArray) := do
-  let r ← m.waitThen (fun c => c.ended || c.takeIncoming.isSome) fun c => (c, c.takeIncoming)
+  let r ← m.waitThen (fun c => c.ended || c.takeIncoming.isSome) fun c => c.popIncoming
   match r with
   | some ch => return (ch.id, ch.type, ch.params)
   | none => throw (← m.ended)
@@ -212,6 +212,25 @@ def ping (m : Inband) : IO Unit := do
 /-- Wait until the channel is gone from the table: both closes are through. -/
 def waitClosed (m : Inband) (id : UInt32) : IO Unit :=
   m.waitThen (fun c => c.ended || ((c.find? id).map (!·.live)).getD true) fun c => (c, ())
+
+/-- Queue the peer's `global` requests for `nextGlobal` instead of refusing them. -/
+def serveGlobals (m : Inband) : IO Unit :=
+  m.core.atomically (modify fun c => { c with servesGlobals := true })
+
+/-- Wait for the peer's next `global` request; `none` once the connection ended. -/
+def nextGlobal (m : Inband) : IO (Option (UInt32 × String × ByteArray)) :=
+  m.waitThen (fun c => c.ended || !c.globals.isEmpty) fun c => c.takeGlobal
+
+def replyGlobal (m : Inband) (gid : UInt32) (ok : Bool) (params : ByteArray := .empty) : IO Unit :=
+  m.update_ fun c => .ok (c.replyGlobal gid ok params)
+
+/-- Send a `global` request and wait for its reply. -/
+def global (m : Inband) (kind : String) (params : ByteArray) : IO (Bool × ByteArray) := do
+  let gid ← m.update fun c => .ok (c.global kind params)
+  let r ← m.waitThen (fun c => c.ended || c.globalReplies.any (·.1 == gid)) fun c => c.takeGlobalReply gid
+  match r with
+  | some r => return r
+  | none => throw (← m.ended)
 
 /-- Close the connection. -/
 def shutdown (m : Inband) : IO Unit := do
