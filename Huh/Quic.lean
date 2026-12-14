@@ -383,7 +383,8 @@ partial def run (sock : Udp.Socket) (kick : CloseableChannel Unit) (serving : Op
         state.atomically do set (← ds.foldlM (fun s (d, addr) => receive s d addr) (← get))
         nudge
       catch
-        | .noSuchThing _ 111 _ =>
+        -- ECONNREFUSED, from an ICMP port unreachable: 111 on Linux, 61 on FreeBSD and macOS
+        | .noSuchThing _ 111 _ | .noSuchThing _ 61 _ =>
           let now ← nowUs
           state.atomically (modify fun s => { s with peers := s.peers.map fun _ p => suspect p now })
           nudge
