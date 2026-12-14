@@ -32,7 +32,7 @@ def main (args : List String) : IO UInt32 := do
   let authorized := a.authorized.getD (dir / "authorized_keys").toString
   let fail (msg : String) : IO UInt32 := do log a.syslog logWarning msg; return 1
   let seed ← try readHostSeed hostKey catch e => return ← fail (toString e)
-  let .ok kp := keyPairOfSeed seed | return ← fail s!"{hostKey}: not a host key"
+  let .ok kp := Identity.ofSeed seed | return ← fail s!"{hostKey}: not a host key"
   let private_ ← try FFI.filePrivate hostKey catch e => return ← fail (toString e)
   unless private_ do return ← fail s!"{hostKey} must be private to its owner"
   let keys := parseAuthorized (← readTextOrEmpty authorized)

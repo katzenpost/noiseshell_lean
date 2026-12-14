@@ -3,7 +3,8 @@ SPDX-FileCopyrightText: Copyright (C) 2026 David Stainton
 SPDX-License-Identifier: AGPL-3.0-only
 -/
 
-import Huh.Protocol
+import Huh.Bytes
+import LeanTLS.KeySchedule
 import Cryptlib.Util.HexBytes
 import Cryptlib.Primitives.Hash.Blake2s
 import Cryptlib.Primitives.KDF.Argon2
@@ -23,44 +24,73 @@ before the ciphertext is the associated data. Public keys are written
 one per line as `huh-mlkem768hx25519 <hex> [comment]`; a host's adds its QUIC pin after the key,
 as `quic-mldsa65=<hex>`. A known-hosts line puts the host first: `host:port` in plain text, or
 hashed as `|b2|<salt>|<hash>`, the BLAKE2s of `host:port` keyed with a random 32-byte salt, both
-in hex. -/
+in hex.
+
+Each key, seed, salt and pin is a vector of the size its scheme gives; bytes read from a file or
+the network are checked once, by the parser that turns them into one. -/
 
 namespace Huh
 
 open Uproar
 open Cryptlib.Util.HexBytes (byteArrayToHex hexStringToByteArray)
+open Cryptlib.Util.Bytes (ofVector toVecN)
 
 def algorithm : String := "huh-mlkem768hx25519"
 
-def keyPairOfSeed (seed : ByteArray) : Except String KeyPair := do
-  if seed.size != 32 then throw "a private key is 32 bytes"
-  (kem.ofSeed (Cryptlib.Util.Bytes.toVecN 32 seed)).mapError reprStr
+/-- The 32 bytes a key pair is derived from. -/
+abbrev Seed := Vector UInt8 32
 
-def publicLine (pub : ByteArray) (comment : String := "") : String :=
-  s!"{algorithm} {byteArrayToHex pub}" ++ (if comment.isEmpty then "" else s!" {comment}")
+/-- The size of a public key: ML-KEM-768's 1184 bytes and X25519's 32. `Identity.ofSeed` proves it
+is the KEM's. A number rather than `kem.kem.publicKeySize`, as a theorem mentioning the KEM itself
+inherits cryptlib's X25519 axiom. -/
+abbrev publicKeySize : Nat := 1216
+
+/-- The size of a private key, which `Identity.ofSeed` proves is the KEM's. -/
+abbrev privateKeySize : Nat := 1280
+
+/-- A static public key. -/
+abbrev PublicKey := Vector UInt8 publicKeySize
+
+/-- A QUIC pin: the SHA-256 of a host's ML-DSA-65 SubjectPublicKeyInfo. -/
+abbrev Pin := Vector UInt8 LeanTLS.KeySchedule.H.digestSize
+
+/-- A static key pair. -/
+structure Identity where
+  priv : Vector UInt8 privateKeySize
+  pub : PublicKey
+
+/-- The key pair as Noise takes it. -/
+def Identity.keyPair (i : Identity) : KeyPair := ⟨ofVector i.priv, ofVector i.pub⟩
+
+/-- The key pair derived from `seed`. -/
+def Identity.ofSeed (seed : Seed) : Except String Identity := do
+  let ⟨pk, sk, _⟩ ← (kem.run kem.kem.generate seed).mapError reprStr
+  return ⟨(kem.kem.encodePrivateKey sk).cast rfl, (kem.kem.encodePublicKey pk).cast rfl⟩
+
+/-- `n` random bytes. -/
+def randomVector (n : Nat) : IO (Vector UInt8 n) := return toVecN n (← IO.getRandomBytes n.toUSize)
+
+def publicLine (pub : PublicKey) (comment : String := "") : String :=
+  s!"{algorithm} {byteArrayToHex (ofVector pub)}" ++ (if comment.isEmpty then "" else s!" {comment}")
 
 def pinPrefix : String := "quic-mldsa65="
 
-def pinField (pin : ByteArray) : String := pinPrefix ++ byteArrayToHex pin
+def pinField (pin : Pin) : String := pinPrefix ++ byteArrayToHex (ofVector pin)
 
-/-- A QUIC pin field: the SHA-256 of the host's ML-DSA-65 SubjectPublicKeyInfo. -/
-def parsePin (field : String) : Option ByteArray := do
+/-- A QUIC pin field. -/
+def parsePin (field : String) : Option Pin := do
   guard (field.startsWith pinPrefix)
-  let pin ← hexStringToByteArray (field.drop pinPrefix.length).toString
-  guard (pin.size == 32)
-  return pin
+  vectorOf? _ (← hexStringToByteArray (field.drop pinPrefix.length).toString)
 
-def hostPublicLine (pub pin : ByteArray) (comment : String := "") : String :=
+def hostPublicLine (pub : PublicKey) (pin : Pin) (comment : String := "") : String :=
   publicLine pub (pinField pin ++ (if comment.isEmpty then "" else s!" {comment}"))
 
-def parsePublic (alg hex : String) : Option ByteArray := do
+def parsePublic (alg hex : String) : Option PublicKey := do
   guard (alg == algorithm)
-  let pub ← hexStringToByteArray hex
-  guard (pub.size == kem.pubLen)
-  return pub
+  vectorOf? _ (← hexStringToByteArray hex)
 
-def fingerprint (pub : ByteArray) : String :=
-  let h := Cryptlib.Util.Bytes.ofVector (Cryptlib.Primitives.Hash.Blake2s.hash pub)
+def fingerprint (pub : PublicKey) : String :=
+  let h := ofVector (Cryptlib.Primitives.Hash.Blake2s.hash (ofVector pub))
   "BLAKE2s:" ++ byteArrayToHex (h.extract 0 16)
 
 def fields (line : String) : List String :=
@@ -69,40 +99,42 @@ def fields (line : String) : List String :=
 def contentLines (text : String) : List String :=
   (text.splitOn "\n").filter fun l => !l.trimAscii.isEmpty && !l.trimAscii.startsWith "#"
 
-def parseAuthorized (text : String) : List ByteArray :=
+def parseAuthorized (text : String) : List PublicKey :=
   (contentLines text).filterMap fun l =>
     match fields l with
     | alg :: hex :: _ => parsePublic alg hex
     | _ => none
 
 /-- Known-hosts entries with their line numbers, counted from 1: `(line, host, key, pin)`. -/
-def knownHostEntries (text : String) : List (Nat × String × ByteArray × Option ByteArray) :=
+def knownHostEntries (text : String) : List (Nat × String × PublicKey × Option Pin) :=
   (text.splitOn "\n").zipIdx.filterMap fun (l, i) => do
     guard (!l.trimAscii.startsWith "#")
     let host :: alg :: hex :: rest := fields l | none
     return (i + 1, host, ← parsePublic alg hex, rest.head?.bind parsePin)
 
-def parseKnownHosts (text : String) : List (String × ByteArray) :=
+def parseKnownHosts (text : String) : List (String × PublicKey) :=
   (knownHostEntries text).map fun (_, host, key, _) => (host, key)
 
-def hostHash (salt : ByteArray) (hostId : String) : ByteArray :=
-  Cryptlib.Util.Bytes.ofVector (Cryptlib.Primitives.Hash.Blake2s.hashKeyed salt hostId.toUTF8)
+/-- The random salt a hashed known-hosts line keys its hash with. -/
+abbrev HostSalt := Vector UInt8 32
+
+def hostHash (salt : HostSalt) (hostId : String) : Vector UInt8 32 :=
+  Cryptlib.Primitives.Hash.Blake2s.hashKeyed (ofVector salt) hostId.toUTF8
 
 /-- `host:port` hashed under `salt`, as a known-hosts line writes it. -/
-def hashHost (salt : ByteArray) (hostId : String) : String :=
-  s!"|b2|{byteArrayToHex salt}|{byteArrayToHex (hostHash salt hostId)}"
+def hashHost (salt : HostSalt) (hostId : String) : String :=
+  s!"|b2|{byteArrayToHex (ofVector salt)}|{byteArrayToHex (ofVector (hostHash salt hostId))}"
 
 /-- Whether a known-hosts host field, plain or hashed, names `hostId`. -/
 def hostMatches (field hostId : String) : Bool :=
   match field.splitOn "|" with
   | ["", "b2", salt, hash] =>
-    match hexStringToByteArray salt, hexStringToByteArray hash with
-    | some salt, some hash => salt.size == 32 && hostHash salt hostId == hash
+    match (hexStringToByteArray salt).bind (vectorOf? 32), hexStringToByteArray hash with
+    | some salt, some hash => ofVector (hostHash salt hostId) == hash
     | _, _ => false
   | _ => field == hostId
 
-def knownHostLine (salt : ByteArray) (hostId : String) (pub : ByteArray)
-    (pin : Option ByteArray := none) : String :=
+def knownHostLine (salt : HostSalt) (hostId : String) (pub : PublicKey) (pin : Option Pin := none) : String :=
   hashHost salt hostId ++ " " ++ match pin with
     | some pin => hostPublicLine pub pin
     | none => publicLine pub
@@ -114,14 +146,14 @@ inductive HostCheck where
   | unknown
   deriving BEq, Repr
 
-def checkHost (knownHosts hostId : String) (pub : ByteArray) : HostCheck :=
+def checkHost (knownHosts hostId : String) (pub : PublicKey) : HostCheck :=
   let entries := (knownHostEntries knownHosts).filter (hostMatches ·.2.1 hostId)
   if entries.any (·.2.2.1 == pub) then .known
   else if entries.isEmpty then .unknown
   else .changed (entries.map (·.1))
 
 /-- The QUIC pins known-hosts records for `hostId`. -/
-def hostPins (knownHosts hostId : String) : List ByteArray :=
+def hostPins (knownHosts hostId : String) : List Pin :=
   (knownHostEntries knownHosts).filterMap fun (_, host, _, pin) =>
     if hostMatches host hostId then pin else none
 
@@ -157,23 +189,22 @@ private def readLe32 (b : ByteArray) (o : Nat) : Nat :=
 
 /-- The ChaCha20-Poly1305 key for `pass`: Argon2id with a 32-byte tag. -/
 def passphraseKey (k : KdfParams) (salt : ByteArray) (pass : String) :
-    Except String (Vector UInt8 32) := do
+    Except String Cryptlib.Primitives.Cipher.ChaChaPoly.Key := do
   let tag ← Cryptlib.Primitives.KDF.Argon2.hash
     { variant := .id, parallelism := k.lanes, tagLength := 32, memoryKiB := k.memoryKiB,
       passes := k.passes } pass.toUTF8 salt
-  return Cryptlib.Util.Bytes.toVecN 32 tag
+  return toVecN 32 tag
 
-/-- An encrypted key file for `seed`, with a 16-byte `salt` and 12-byte `nonce`. -/
-def encryptSeed (k : KdfParams) (salt nonce : ByteArray) (pass : String) (seed : ByteArray) :
-    Except String ByteArray := do
-  if salt.size != 16 || nonce.size != 12 then throw "the salt is 16 bytes and the nonce 12"
-  let header := keyMagic ++ le32 k.memoryKiB ++ le32 k.passes ++ le32 k.lanes ++ salt ++ nonce
-  let key ← passphraseKey k salt pass
-  return header ++ Cryptlib.Primitives.Cipher.ChaChaPoly.encrypt key
-    (Cryptlib.Util.Bytes.toVecN 12 nonce) header seed
+/-- An encrypted key file for `seed`. -/
+def encryptSeed (k : KdfParams) (salt : Vector UInt8 16) (nonce : Cryptlib.Primitives.Cipher.ChaChaPoly.Nonce)
+    (pass : String) (seed : Seed) : Except String ByteArray := do
+  let header := keyMagic ++ le32 k.memoryKiB ++ le32 k.passes ++ le32 k.lanes ++ ofVector salt ++
+    ofVector nonce
+  let key ← passphraseKey k (ofVector salt) pass
+  return header ++ Cryptlib.Primitives.Cipher.ChaChaPoly.encrypt key nonce header (ofVector seed)
 
 /-- The seed in an encrypted key file. -/
-def decryptSeed (file : ByteArray) (pass : String) : Except String ByteArray := do
+def decryptSeed (file : ByteArray) (pass : String) : Except String Seed := do
   if file.size != encryptedKeyLen || file.extract 0 8 != keyMagic then
     throw "not an encrypted huh private key"
   let k : KdfParams := { memoryKiB := readLe32 file 8, passes := readLe32 file 12,
@@ -182,24 +213,25 @@ def decryptSeed (file : ByteArray) (pass : String) : Except String ByteArray := 
   let header := file.extract 0 keyHeaderLen
   let key ← passphraseKey k (file.extract 20 36) pass
   let some seed := Cryptlib.Primitives.Cipher.ChaChaPoly.decrypt key
-      (Cryptlib.Util.Bytes.toVecN 12 (file.extract 36 48)) header
+      (toVecN 12 (file.extract 36 48)) header
       (file.extract keyHeaderLen file.size)
     | throw "wrong passphrase or damaged key file"
+  let some seed := vectorOf? 32 seed | throw "damaged key file"
   return seed
 
 inductive KeyFile where
-  | plain (seed : ByteArray)
+  | plain (seed : Seed)
   | encrypted (file : ByteArray)
 
 def parseKeyFile (file : ByteArray) : Except String KeyFile :=
-  if file.size == 32 then pure (.plain file)
+  if let some seed := vectorOf? 32 file then pure (.plain seed)
   else if file.extract 0 8 == keyMagic then pure (.encrypted file)
   else throw "not a huh private key"
 
 /-- The seed in an encrypted key file, asking for the passphrase up to `attempts` times. `warn`
 reports each failure. -/
 def unlockSeedWith (file : ByteArray) (ask : IO String) (warn : String → IO Unit)
-    (attempts : Nat := 3) : IO ByteArray := do
+    (attempts : Nat := 3) : IO Seed := do
   let mut err := "no passphrase given"
   for _ in [0:attempts] do
     match decryptSeed file (← ask) with
@@ -208,8 +240,8 @@ def unlockSeedWith (file : ByteArray) (ask : IO String) (warn : String → IO Un
   throw (IO.userError err)
 
 def unlockWith (file : ByteArray) (ask : IO String) (warn : String → IO Unit)
-    (attempts : Nat := 3) : IO KeyPair := do
-  IO.ofExcept ((keyPairOfSeed (← unlockSeedWith file ask warn attempts)).mapError IO.userError)
+    (attempts : Nat := 3) : IO Identity := do
+  IO.ofExcept ((Identity.ofSeed (← unlockSeedWith file ask warn attempts)).mapError IO.userError)
 
 /-- `path` with `.private` appended, unless its name already ends in it. -/
 def privatePath (path : System.FilePath) : System.FilePath :=
@@ -232,13 +264,13 @@ def readKeyFile (path : System.FilePath) : IO KeyFile := do
   IO.ofExcept ((parseKeyFile (← IO.FS.readBinFile path)).mapError fun e => IO.userError s!"{path}: {e}")
 
 /-- A host's private key seed, which must not be encrypted. -/
-def readHostSeed (path : System.FilePath) : IO ByteArray := do
+def readHostSeed (path : System.FilePath) : IO Seed := do
   match ← readKeyFile path with
   | .plain seed => return seed
   | .encrypted _ => throw (IO.userError s!"{path}: host keys must not be encrypted")
 
-def readHostKey (path : System.FilePath) : IO KeyPair := do
-  IO.ofExcept ((keyPairOfSeed (← readHostSeed path)).mapError fun e => IO.userError s!"{path}: {e}")
+def readHostKey (path : System.FilePath) : IO Identity := do
+  IO.ofExcept ((Identity.ofSeed (← readHostSeed path)).mapError fun e => IO.userError s!"{path}: {e}")
 
 def homeDir : IO System.FilePath := do
   let some home ← IO.getEnv "HOME" | throw (IO.userError "HOME is not set")

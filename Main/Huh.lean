@@ -36,7 +36,7 @@ def main (args : List String) : IO UInt32 := do
   unless private_ do return ← fail s!"{keyPath} must be private to its owner"
   let key ← try
       match file with
-      | .plain seed => IO.ofExcept ((keyPairOfSeed seed).mapError IO.userError)
+      | .plain seed => IO.ofExcept ((Identity.ofSeed seed).mapError IO.userError)
       | .encrypted f =>
         unlockWith f (readPassphrase s!"Passphrase for {keyPath}: ")
           (IO.eprintln s!"huh: {·}")
@@ -45,9 +45,12 @@ def main (args : List String) : IO UInt32 := do
   let pty ← if a.pty.getD (tty && a.cmd.isEmpty) then do
       let (rows, cols) ← if tty then FFI.ttyWinsize 0 else pure (24, 80)
       let term := (← IO.getEnv "TERM").getD "dumb"
-      pure (some ({ term := term.toUTF8, rows, cols } : PtyReq))
+      pure (some ({ term := .clip term.toUTF8, rows, cols } : PtyReq))
     else pure none
-  let cmd := if a.cmd.isEmpty then none else some (" ".intercalate a.cmd).toUTF8
+  let cmd ← if a.cmd.isEmpty then pure none else
+    match Bytes16.ofString? (" ".intercalate a.cmd) with
+    | some c => pure (some c)
+    | none => return ← fail "the command is too long"
   let hostId := s!"{a.host}:{a.port}"
   let knownHosts := dir / "known_hosts"
   let transport ← if a.tcp then pure .tcp else do

@@ -53,7 +53,7 @@ def printKnownHost (host : String) (keyfile : System.FilePath) : IO UInt32 := do
     | none => try pure (some (QuicId.pin (← readHostSeed (pubPath.withExtension "private"))))
               catch _ => pure none
   if pin.isNone then IO.eprintln s!"{pubPath}: no QUIC pin; the line works with huh --tcp only"
-  IO.println (knownHostLine (← IO.getRandomBytes 32) host pub pin)
+  IO.println (knownHostLine (← randomVector 32) host pub pin)
   return 0
 
 /-- The new passphrase: `-N`, or asked for twice. Empty means none. -/
@@ -66,9 +66,9 @@ def newPassphrase (supplied : Option String) : IO String := do
   return p
 
 /-- The key file's contents for `seed`: the seed itself without a passphrase, else encrypted. -/
-def sealSeed (pass : String) (seed : ByteArray) : IO ByteArray := do
-  if pass.isEmpty then return seed
-  IO.ofExcept ((encryptSeed defaultKdf (← IO.getRandomBytes 16) (← IO.getRandomBytes 12) pass
+def sealSeed (pass : String) (seed : Seed) : IO ByteArray := do
+  if pass.isEmpty then return Cryptlib.Util.Bytes.ofVector seed
+  IO.ofExcept ((encryptSeed defaultKdf (← randomVector 16) (← randomVector 12) pass
     seed).mapError IO.userError)
 
 /-- Write `bytes` to a new file that only its owner can read. -/
@@ -106,8 +106,8 @@ def main (args : List String) : IO UInt32 := do
       IO.setAccessRights dir ⟨⟨true, true, true⟩, {}, {}⟩
     if ← path.pathExists then IO.eprintln s!"{path} already exists"; return 1
     let pass ← if a.hostKey then pure "" else newPassphrase a.pass
-    let seed ← IO.getRandomBytes 32
-    let kp ← IO.ofExcept ((keyPairOfSeed seed).mapError IO.userError)
+    let seed ← randomVector 32
+    let kp ← IO.ofExcept ((Identity.ofSeed seed).mapError IO.userError)
     writePrivate path (← sealSeed pass seed)
     let line := if a.hostKey then hostPublicLine kp.pub (QuicId.pin seed) a.comment
       else publicLine kp.pub a.comment
