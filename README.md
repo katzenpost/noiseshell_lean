@@ -10,6 +10,8 @@ accepted only under a pin from known-hosts. A client's private key can be
 encrypted under a passphrase, stretched with Argon2id (via
 [Cryptlib](https://github.com/katzenpost/cryptlib)).
 
+It runs on Linux, FreeBSD and the other BSDs, and macOS. Windows is not supported.
+
 ## Build
 
 You need:
