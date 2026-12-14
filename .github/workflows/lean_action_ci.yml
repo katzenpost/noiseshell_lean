@@ -57,5 +57,5 @@ jobs:
         run: interop/keyfile-interop.sh "$RUNNER_TEMP/noiseshell_go" "$RUNNER_TEMP/noiseshell_rust"
       - name: Live XX and pqXX handshakes and in-band mux sessions with Go and Rust, both roles
         run: interop/session-interop.sh "$RUNNER_TEMP/noiseshell_go" "$RUNNER_TEMP/noiseshell_rust"
-      - name: Every noisesh against every noiseshd over TCP, Go's privilege-separated server too
-        run: interop/e2e-interop.sh "$RUNNER_TEMP/noiseshell_go"
+      - name: Every noisesh against every noiseshd over TCP, Go, Lean and Rust, privilege-separated servers too
+        run: interop/e2e-interop.sh "$RUNNER_TEMP/noiseshell_go" "$RUNNER_TEMP/noiseshell_rust"

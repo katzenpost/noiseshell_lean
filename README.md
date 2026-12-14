@@ -14,8 +14,8 @@ Only for reading, contributing and testing. It has three of noisesh's four progr
 `noiseshd` and `noisesh-keygen`; there is no `noisesh-agent`. They run exec and interactive
 shell sessions, with or without a pty, with the remote exit status, over TCP, using the spec's
 key files, protocol files, known hosts and authorized keys. `noisesh` and `noiseshd` work with
-noiseshell_go's (each against the other), and the handshake and multiplexer also with
-[noiseshell_rust](https://github.com/katzenpost/noiseshell_rust)'s.
+noiseshell_go's and [noiseshell_rust](https://github.com/katzenpost/noiseshell_rust)'s, each
+against the others.
 
 There is no QUIC or SOCKS transport, no port forwarding, no file mode, no connection master, no
 agent, no privilege separation, no predictive echo, and no terminal modes from the client; the
@@ -140,10 +140,14 @@ primitives); `lakefile.lean` names them.
   - the agent, privilege separation, the connection master, forwarding, file mode and
     predictive echo.
 - **Interoperates with:** noiseshell_go (commit `28e2379`) and noiseshell_rust (`c0169e0`):
-  - `noisesh` and `noiseshd` with Go's: `interop/e2e-interop.sh` runs each client against each
-    server over TCP (Go's server in one process and privilege-separated, and this one's): stdout,
-    stderr and exit status, stdin, 3 MB through `cat`, a signal, a pty, `SendEnv`, a refused
-    client and the host key policies;
+  - `noisesh` and `noiseshd` with Go's and Rust's: `interop/e2e-interop.sh` runs each of the
+    three clients against each server over TCP (Go's and Rust's in one process and
+    privilege-separated, and this one's): stdout, stderr and exit status, stdin, 3 MB through
+    `cat`, a signal, a pty, `SendEnv`, a refused client and the host key policies.
+    noiseshell_rust at its pinned commit reads an older layout of the files (under the XDG
+    directories, with a `protocols` directory and inline authorized keys) than the spec's
+    `~/.noisesh`, so the script gives its client and server those files, made from the same
+    keys;
   - the handshake and the in-band multiplexer with Go's and Rust's: `interop/session-interop.sh`
     runs live `XX` and `pqXX` handshakes with each implementation in each role, each followed by
     the exchange Go's and Rust's interop peers run (3 MiB echoed through credit windows, a request
@@ -152,10 +156,7 @@ primitives); `lakefile.lean` names them.
   - key files, protocol files and host lines with Go's and Rust's: `interop/keyfile-interop.sh`
     has each `noisesh-keygen` write keys that the other two read and re-encrypt, protocol files
     that all three show as the same protocol string, and `host add` a line Go's `noiseshd
-    host-line` prints;
-  - not yet: noiseshell_rust's `noisesh` and `noiseshd` against these. At its pinned commit
-    they read an older layout of the files (under the XDG directories, with a `protocols`
-    directory and inline authorized keys), not the spec's `~/.noisesh`.
+    host-line` prints.
 - **Test vectors:** noiseshell_go's `noise/testdata/handshake.json` (both `XX` transcripts byte
   for byte; the `pqXX` entry's static keys and prologue) and `keyfile/testdata/vectors.json`
   (both key files byte for byte), copied into `testdata/`; every frame kind, request body and the
@@ -178,7 +179,7 @@ agent, privilege separation, forwarding, file mode and predictive echo.
     interop/vectors.sh ../noiseshell_go                                 # testdata/ is Go's
     interop/keyfile-interop.sh ../noiseshell_go [../noiseshell_rust]   # key, protocol files, host lines
     interop/session-interop.sh ../noiseshell_go [../noiseshell_rust]   # live handshakes and mux sessions
-    interop/e2e-interop.sh ../noiseshell_go                             # every noisesh against every noiseshd
+    interop/e2e-interop.sh ../noiseshell_go [../noiseshell_rust]       # every noisesh against every noiseshd
 
 `vectors.sh` and `session-interop.sh` copy small Go programs into the checkout's `cmd/`, so point
 them at a scratch checkout. CI runs them against the commits pinned in
