@@ -21,6 +21,8 @@ inductive Cbor where
   | array (xs : Array Cbor)
   | map (kvs : Array (Cbor × Cbor))
   | bool (b : Bool)
+  /-- An item already encoded, written out as it is; `decode` never makes one. -/
+  | raw (b : ByteArray)
   deriving Inhabited
 
 namespace Cbor
@@ -52,6 +54,7 @@ partial def encode : Cbor → ByteArray
     let sorted := es.qsort fun a b => lexLt a.1 b.1
     sorted.foldl (fun acc (k, v) => acc ++ k ++ v) (head 5 kvs.size)
   | .bool b => ⟨#[if b then 0xf5 else 0xf4]⟩
+  | .raw b => b
 
 /-- The most items a decoder accepts in one array or map, which bounds the work a hostile input
 can ask for before its bytes run out. -/
@@ -131,6 +134,51 @@ private partial def item (depth : Nat) : M Cbor := do
 /-- The one item `b` encodes, with nothing after it. -/
 def decode (b : ByteArray) : Except String Cbor := do
   let (x, r) ← (item 0).run ⟨b, 0⟩
+  unless r.pos == b.size do throw "cbor: trailing bytes"
+  return x
+
+/-- An item and the bytes that encoded it, as received. -/
+private def itemRaw (depth : Nat) : M (Cbor × ByteArray) := do
+  let start := (← get).pos
+  let x ← item depth
+  let r ← get
+  return (x, r.buf.extract start r.pos)
+
+/-- The entries of the map `b` encodes, each value with the bytes that encoded it, so that a
+value carried opaquely (a request's `params`) is passed on as it was received. Strict as
+`decode` is. -/
+def decodeMapRaw (b : ByteArray) : Except String (Array (Cbor × Cbor × ByteArray)) := do
+  let go : M (Array (Cbor × Cbor × ByteArray)) := do
+    let h ← byte
+    unless h >>> 5 == 5 do throw "cbor: want a map"
+    let n ← argument (h &&& 31)
+    if n > maxItems then throw "cbor: map too long"
+    let mut out := #[]
+    let mut keys : Array ByteArray := #[]
+    for _ in [0:n] do
+      let k ← item 1
+      let kb := encode k
+      if keys.any (· == kb) then throw "cbor: duplicate map key"
+      keys := keys.push kb
+      let vb ← itemRaw 1
+      out := out.push (k, vb.1, vb.2)
+    return out
+  let (x, r) ← go.run ⟨b, 0⟩
+  unless r.pos == b.size do throw "cbor: trailing bytes"
+  return x
+
+/-- The items of the array `b` encodes, each as the bytes that encoded it; at most `limit`. -/
+def decodeArrayRaw (b : ByteArray) (limit : Nat) : Except String (Array ByteArray) := do
+  let go : M (Array ByteArray) := do
+    let h ← byte
+    unless h >>> 5 == 4 do throw "cbor: want an array"
+    let n ← argument (h &&& 31)
+    if n > limit then throw "cbor: array too long"
+    let mut out := #[]
+    for _ in [0:n] do
+      out := out.push (← itemRaw 1).2
+    return out
+  let (x, r) ← go.run ⟨b, 0⟩
   unless r.pos == b.size do throw "cbor: trailing bytes"
   return x
 

@@ -4,8 +4,10 @@
 # Usage: interop/vectors.sh <noiseshell_go checkout>
 #
 # Compares each copy with its source in the checkout (testdata/README.md
-# says which commit they come from); `make test` then checks this
-# implementation against them.
+# says which commit they come from), and testdata/frames.json with what
+# interop/go/framevectors prints there; `make test` then checks this
+# implementation against them. interop/go/framevectors is copied into the
+# checkout (cmd/lean-framevectors); use a scratch checkout.
 set -eu
 
 go_repo=$(cd "$1" && pwd)
@@ -21,4 +23,9 @@ check() {
 }
 check noise/testdata/handshake.json handshake.json
 check keyfile/testdata/vectors.json keyfile_vectors.json
+mkdir -p "$go_repo/cmd/lean-framevectors"
+cp "$lean_repo/interop/go/framevectors/main.go" "$go_repo/cmd/lean-framevectors/"
+mkdir -p "$go_repo/.lean-vectors"
+(cd "$go_repo" && go run ./cmd/lean-framevectors) >"$go_repo/.lean-vectors/frames.json"
+check .lean-vectors/frames.json frames.json
 exit $status
