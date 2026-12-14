@@ -2,6 +2,7 @@ import Noisesh.Keys
 import Noisesh.QuicId
 import Noisesh.Passphrase
 import Noisesh.Cli.Key
+import Noisesh.Cli.Protocol
 
 open Noisesh
 
@@ -10,7 +11,9 @@ def usage : String :=
   "       noisesh-keygen --host [-f keyfile] [-C comment]\n" ++
   "       noisesh-keygen -p [-f keyfile] [-N passphrase]\n" ++
   "       noisesh-keygen -H host:port [-f keyfile]\n" ++
-  "       noisesh-keygen key new|pub|fingerprint|passwd ...   # the spec's key files"
+  "       noisesh-keygen key new|pub|fingerprint|passwd ...   # the spec's key files\n" ++
+  "       noisesh-keygen protocol show|import|new ...      # the spec's protocol files\n" ++
+  "       noisesh-keygen host add <host line | ->           # pin a host from its host line"
 
 structure Args where
   path : Option String := none
@@ -92,8 +95,13 @@ def changePassphrase (path : System.FilePath) (supplied : Option String) : IO UI
   return 0
 
 def main (args : List String) : IO UInt32 := do
-  if let "key" :: rest := args then
-    try Cli.Key.run rest; return 0
+  let spec : Option (IO Unit) := match args with
+    | "key" :: rest => some (Cli.Key.run rest)
+    | "protocol" :: rest => some (Cli.Protocol.run rest)
+    | "host" :: rest => some (Cli.Protocol.runHost rest)
+    | _ => none
+  if let some act := spec then
+    try act; return 0
     catch e => IO.eprintln s!"noisesh-keygen: {e}"; return 1
   let some a := parseArgs {} args | IO.eprintln usage; return 2
   if a.hostKey && (a.pass.isSome || a.change) then

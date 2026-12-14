@@ -1,6 +1,6 @@
 #!/bin/sh
-# Key files move between the Lean, Go and Rust noisesh-keygen in every
-# direction.
+# Key files and protocol files move between the Lean, Go and Rust
+# noisesh-keygen in every direction.
 #
 # Usage: interop/keyfile-interop.sh <noiseshell_go checkout> [<noiseshell_rust checkout>]
 #
@@ -8,8 +8,9 @@
 # implementation must give the same `key pub` output and the same
 # fingerprints (of the key file and of its .pub) in all of them, must be
 # decrypted and re-encrypted by each other implementation's `key passwd`,
-# and must still open in the writer afterwards. Without a Rust checkout
-# only Lean and Go take part.
+# and must still open in the writer afterwards. A protocol file written by
+# one must show the same protocol string in all of them. Without a Rust
+# checkout only Lean and Go take part.
 set -eu
 
 go_repo=$(cd "$1" && pwd)
@@ -37,7 +38,9 @@ keygen() {
 	case $implementation in
 	lean) "$lean_repo/.lake/build/bin/noisesh-keygen" "$@" ;;
 	go) "$work/go-keygen" "$@" ;;
-	rust) "$rust_repo/target/debug/noisesh-keygen" "$@" ;;
+	# noiseshell_rust keeps its files under the XDG directories, not $NOISESH_HOME
+	rust) HOME="$work/rust-home" XDG_CONFIG_HOME="$work/rust-config" XDG_DATA_HOME="$work/rust-data" \
+		"$rust_repo/target/debug/noisesh-keygen" "$@" ;;
 	esac
 }
 
@@ -85,4 +88,37 @@ for writer in $impls; do
 	round_trip "$writer" nike x25519
 	round_trip "$writer" kem MLKEM768-X25519
 done
-echo "keyfile interop: ok ($impls)"
+
+# protocol_round_trip <writer> <name> <protocol subcommand and flags...>: every
+# implementation shows the same protocol string for the file the writer wrote
+protocol_round_trip() {
+	writer=$1 name=$2
+	shift 2
+	file="$work/$writer-$name.toml"
+	keygen "$writer" protocol "$@" --name "$name" --out "$file" >/dev/null
+	same "protocol $*, written by $writer" protocol show "$file"
+	printf 'ok   protocol file written by %-4s: %s\n' "$writer" "$(keygen go protocol show "$file")"
+}
+
+for writer in $impls; do
+	protocol_round_trip "$writer" pq new --kind pqnoise --kem mlkem768-x25519
+	protocol_round_trip "$writer" classic new --kind noise --nike x448 --cipher AESGCM --hash SHA512
+	protocol_round_trip "$writer" imported import Noise_XX_x25519_AESGCM_SHA256
+done
+# A host line Go's noiseshd prints: every implementation's `host add` pins the
+# same key under the same address.
+(cd "$go_repo" && go build -o "$work/go-noiseshd" ./cmd/noiseshd)
+keygen go key new --kind kem --scheme MLKEM768-X25519 --out "$work/host_key" --no-passphrase \
+	--kdf-memory 1024 --kdf-time 1 >/dev/null
+keygen go protocol new --kind pqnoise --kem MLKEM768-X25519 --name srv --out "$work/srv.toml" >/dev/null
+printf 'host_key = "%s"\n[[listener]]\ntransport = "tcp"\nlisten = "127.0.0.1:7447"\nprotocol = "srv.toml"\n' \
+	"$work/host_key" >"$work/noiseshd.toml"
+line=$("$work/go-noiseshd" host-line --config "$work/noiseshd.toml")
+# The pin, not the path of the protocol file, which differs by layout.
+want=$(keygen go host add "$line" --name hl | head -1)
+for i in $impls; do
+	got=$(keygen "$i" host add "$line" --name hl | head -1)
+	[ "$got" = "$want" ] || { printf 'FAIL host add\n  go:    %s\n  %-5s: %s\n' "$want" "$i" "$got" >&2; exit 1; }
+done
+printf 'ok   host add of a Go host line: %s\n' "$(keygen go host add "$line" --name hl | head -1)"
+echo "keyfile, protocol file and host line interop: ok ($impls)"
