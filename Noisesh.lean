@@ -28,3 +28,6 @@ import Noisesh.Cli.Key
 import Noisesh.Mux.Frame
 import Noisesh.Mux.Request
 import Noisesh.Record
+import Noisesh.Mux.Chan
+import Noisesh.Mux.Core
+import Noisesh.Mux.Inband

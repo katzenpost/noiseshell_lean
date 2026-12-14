@@ -53,5 +53,5 @@ jobs:
         run: interop/vectors.sh "$RUNNER_TEMP/noiseshell_go"
       - name: Key files move between the Lean, Go and Rust noisesh-keygen
         run: interop/keyfile-interop.sh "$RUNNER_TEMP/noiseshell_go" "$RUNNER_TEMP/noiseshell_rust"
-      - name: Live XX and pqXX handshakes with noiseshell_go, both roles
-        run: interop/session-interop.sh "$RUNNER_TEMP/noiseshell_go"
+      - name: Live XX and pqXX handshakes and in-band mux sessions with Go and Rust, both roles
+        run: interop/session-interop.sh "$RUNNER_TEMP/noiseshell_go" "$RUNNER_TEMP/noiseshell_rust"
