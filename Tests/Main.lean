@@ -11,16 +11,18 @@ import Tests.Net
 import Tests.Quic
 import Tests.Rejects
 import Tests.Axioms
+import Tests.Vectors
 
 open Noisesh Uproar
 
-def main : IO UInt32 := do
+def main (args : List String) : IO UInt32 := do
   let mut failed := 0
+  -- with arguments, only the suites they name
   for (name, test) in [("msg", Tests.Msg.run), ("session", Tests.Session.run),
       ("frame", Tests.Frame.run), ("secure", Tests.Secure.run), ("keys", Tests.Keys.run),
       ("server", Tests.Server.run), ("client", Tests.Client.run), ("ffi", Tests.FFI.run),
       ("loopback", Tests.Loopback.run), ("net", Tests.Net.run),
-      ("quic", Tests.Quic.run)] do
+      ("quic", Tests.Quic.run), ("vectors", Tests.Vectors.run)].filter (args.isEmpty || args.contains ·.1) do
     let n ← try test catch e => IO.println s!"  FAIL {name}: {e}"; pure 1
     (← IO.getStdout).flush
     failed := failed + n

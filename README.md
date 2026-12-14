@@ -16,11 +16,13 @@ sessions, with or without a pty, returning the remote command's exit status, ove
 [lean_quic](https://github.com/katzenpost/lean_quic)) or TCP, and each side authenticates the
 other by its static public key.
 
-They speak this implementation's own protocol and key formats, which predate the specification,
-so they work only with each other, not with noiseshell_go or
-[noiseshell_rust](https://github.com/katzenpost/noiseshell_rust). They have no config files, no
-SOCKS transport, no port forwarding, no file mode, no connection master, no agent, no privilege
-separation and not the ssh flags that rsync and git use. There is no security review. If you need
+Their sessions use this implementation's own protocol and key formats, which predate the
+specification, so `noisesh` and `noiseshd` work only with each other, not with noiseshell_go or
+[noiseshell_rust](https://github.com/katzenpost/noiseshell_rust). The spec's key files are
+here: `noisesh-keygen key` writes and reads them as Go's and Rust's do, but nothing uses them
+yet. There are no config files, no SOCKS transport, no port forwarding, no file mode, no
+connection master, no agent, no privilege separation and not the ssh flags that rsync and git
+use. There is no security review. If you need
 a remote shell today, use [OpenSSH](https://www.openssh.com/).
 
 ## Fastest path
@@ -65,9 +67,21 @@ noisesh 127.0.0.1 uname -a        # over QUIC; --tcp-listen and --tcp for TCP
   UDP sockets, QUIC over lean_quic, and the host's ML-DSA-65 QUIC identity.
 - `Noisesh/FFI.lean`, `c/noisesh_ffi.c`: the C shim for processes, ptys, terminals, syslog and
   sockets.
+- `Noisesh/Instance.lean`: protocol instances and their Noise protocol strings, with hpqc's scheme
+  names.
+- `Noisesh/Schemes.lean`, `Noisesh/Noise.lean`: the hpqc schemes run here (`x25519`,
+  `MLKEM768-X25519`) and the spec's `XX` and `pqXX` handshakes over uproar, with their prologue,
+  Split keys and per-stream keys.
+- `Noisesh/KeyFile.lean`, `Noisesh/XChaCha.lean`, `Noisesh/Cbor.lean`, `Noisesh/Pem.lean`,
+  `Noisesh/Base64.lean`: the spec's key files and fingerprints, and what they are built from:
+  XChaCha20-Poly1305 over Cryptlib's ChaCha20, deterministic CBOR, PEM and base64.
+- `Noisesh/Cli/Key.lean`: `noisesh-keygen key`, with noiseshell_go's subcommands and flags.
 - `Main/`: `noisesh`, `noiseshd` and `noisesh-keygen`.
 - `Tests/`: unit tests, programs that must not compile (`Rejects.lean`), the axioms of the main
   results (`Axioms.lean`) and the pty end-to-end driver.
+- `testdata/`: noiseshell_go's test vectors, with their provenance.
+- `interop/`: scripts that check this implementation against noiseshell_go and noiseshell_rust
+  checkouts.
 - `scripts/`: the end-to-end tests and the axiom check.
 - `bench/`: benchmarks of the per-message work, a Lake project of its own.
 - `dist/noiseshd.service`: a systemd unit.
@@ -80,31 +94,42 @@ The source of truth is noiseshell_go's
 [docs/spec](https://github.com/katzenpost/noiseshell_go/blob/main/docs/spec/README.md) and its
 design, [docs/PLAN.md](https://github.com/katzenpost/noiseshell_go/blob/main/docs/PLAN.md), whose
 section 13 has all three implementations checked against shared test vectors and a live interop
-matrix. This implementation does not follow it yet.
+matrix. This implementation follows it for protocol strings, the handshake and key files so far;
+its sessions do not follow it yet.
 
 ## Status and compatibility
 
 Pre-alpha, version 0.2.0 in `lakefile.lean`; no release has been published. Built with Lean
 4.36.0 against pinned commits of [uproar](https://github.com/katzenpost/uproar) (Noise),
-lean_quic (QUIC, with lean_tls for TLS 1.3) and [Cryptlib](https://github.com/katzenpost/cryptlib) (the
-primitives); `lakefile.lean` names them.
+lean_quic (QUIC, with lean_tls for TLS 1.3) and [Cryptlib](https://github.com/katzenpost/cryptlib)
+(the primitives); `lakefile.lean` names them.
 
 - **Platforms:** Linux, FreeBSD and the other BSDs, and macOS. Not Windows. CI builds and runs
-  the unit tests and the axiom check on Ubuntu.
-- **Wire and files:** its own, not the specification's. The handshake is `pqXX` with a hedged
-  ML-KEM-768 + X25519 KEM and BLAKE2s, where the spec's is
+  the unit tests, the axiom check and the interop scripts on Ubuntu.
+- **Spec layers done:** protocol strings (spec section 1), the `XX` and `pqXX` handshakes over
+  `x25519` and `MLKEM768-X25519` with their prologue and per-stream keys (sections 2 and 3), and
+  key files and fingerprints (section 7), as a library and `noisesh-keygen key`. Other hpqc
+  schemes are named and parsed but not run.
+- **Wire and files of `noisesh` and `noiseshd`:** still their own. Their handshake is `pqXX`
+  with a hedged ML-KEM-768 + X25519 KEM and BLAKE2s, where the spec's is
   `Noise_pqXX_MLKEM768-X25519_ChaChaPoly_BLAKE2b`, with a prologue derived from that string and a
   hello payload. Session messages are a tag byte and fields, sealed in Noise messages behind a
   16-bit length, not the spec's CBOR frames and channels. A QUIC connection
   carries one stream and authenticates the server a second time with an ML-DSA-65 certificate,
-  where the spec has a stream per channel and binds the handshake to the TLS exporter. Key files,
-  known hosts and authorized keys have formats of their own, not the spec's PEM and TOML.
-- **Interoperates with:** itself only. Not with noiseshell_go or noiseshell_rust, in either
-  direction.
-- **Test vectors:** none of the spec's are checked yet.
+  where the spec has a stream per channel and binds the handshake to the TLS exporter. Their key
+  files, known hosts and authorized keys have formats of their own, not the spec's PEM and TOML.
+- **Interoperates with:** noiseshell_go (commit `28e2379`) and noiseshell_rust (`c0169e0`) for key
+  files: `interop/keyfile-interop.sh` has each `noisesh-keygen` write keys that the other two
+  read and re-encrypt, with the same public key and fingerprints in all three. Sessions do not
+  interoperate yet.
+- **Test vectors:** noiseshell_go's `noise/testdata/handshake.json` (both `XX` transcripts byte
+  for byte; the `pqXX` entry's static keys and prologue) and `keyfile/testdata/vectors.json`
+  (both key files byte for byte), copied into `testdata/`; the spec's fixed vectors of sections
+  2 to 4; draft-irtf-cfrg-xchacha's HChaCha20 and XChaCha20-Poly1305 vectors.
+  `testdata/README.md` says what each checks. A live `pqXX` handshake with Go is still to come.
 
-The port goes in steps: key files, protocol strings and noiseshell_go's
-handshake vectors byte for byte; then frames and channels against Go's vectors, with live
+The port goes in steps: key files, protocol strings and noiseshell_go's handshake vectors byte
+for byte (done); then frames and channels against Go's vectors, with live
 handshake and session interop against Go and Rust over tcp and quic in CI; then sessions and the
 end-to-end scenarios; then the agent, privilege separation, forwarding, file mode and predictive
 echo. This section changes with each step.
@@ -117,7 +142,13 @@ echo. This section changes with each step.
     make pty-test      # an interactive session on a pseudo-terminal, and the passphrase prompt
     make signal-test   # SIGTERM handling in noisesh and noiseshd
 
-The end-to-end tests run over QUIC; set `TRANSPORT=tcp` to run them over TCP.
+The end-to-end tests run over QUIC; set `TRANSPORT=tcp` to run them over TCP. `noisesh-test
+vectors` runs only the vector suite (any suite names select those suites).
+
+    interop/vectors.sh ../noiseshell_go                                   # testdata/ is Go's
+    interop/keyfile-interop.sh ../noiseshell_go [../noiseshell_rust]     # needs Go, and Rust for the third
+
+CI runs both against the commits pinned in `.github/workflows/lean_action_ci.yml`.
 
 ## Contributing
 

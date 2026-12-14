@@ -1,6 +1,7 @@
 import Noisesh.Keys
 import Noisesh.QuicId
 import Noisesh.Passphrase
+import Noisesh.Cli.Key
 
 open Noisesh
 
@@ -8,7 +9,8 @@ def usage : String :=
   "usage: noisesh-keygen [-f keyfile] [-C comment] [-N passphrase]\n" ++
   "       noisesh-keygen --host [-f keyfile] [-C comment]\n" ++
   "       noisesh-keygen -p [-f keyfile] [-N passphrase]\n" ++
-  "       noisesh-keygen -H host:port [-f keyfile]"
+  "       noisesh-keygen -H host:port [-f keyfile]\n" ++
+  "       noisesh-keygen key new|pub|fingerprint|passwd ...   # the spec's key files"
 
 structure Args where
   path : Option String := none
@@ -90,6 +92,9 @@ def changePassphrase (path : System.FilePath) (supplied : Option String) : IO UI
   return 0
 
 def main (args : List String) : IO UInt32 := do
+  if let "key" :: rest := args then
+    try Cli.Key.run rest; return 0
+    catch e => IO.eprintln s!"noisesh-keygen: {e}"; return 1
   let some a := parseArgs {} args | IO.eprintln usage; return 2
   if a.hostKey && (a.pass.isSome || a.change) then
     IO.eprintln "noisesh-keygen: host keys are never encrypted"; IO.eprintln usage; return 2
