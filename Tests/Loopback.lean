@@ -1,7 +1,7 @@
 import Tests.Util
 import Tests.Secure
 
-open Huh Uproar
+open Noisesh Uproar
 
 namespace Tests.Loopback
 

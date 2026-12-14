@@ -3,18 +3,18 @@ SPDX-FileCopyrightText: Copyright (C) 2026 David Stainton
 SPDX-License-Identifier: AGPL-3.0-only
 -/
 
-import Huh
+import Noisesh
 import LeanBench
 
-/-! # huh's own work per data message
+/-! # noisesh's own work per data message
 
-Each bench handles one full data message, `maxData` bytes, which is what `huh` sends per frame
+Each bench handles one full data message, `maxData` bytes, which is what `noisesh` sends per frame
 when piping a file. Cryptography is benchmarked in uproar and Cryptlib. Inputs are read from
 refs so the compiler cannot hoist the work out of the timed action. -/
 
-open Huh
+open Noisesh
 
-def cfg : LeanBench.BenchConfig := { suite := some "huh", samples := 20, warmup := 2 }
+def cfg : LeanBench.BenchConfig := { suite := some "noisesh", samples := 20, warmup := 2 }
 
 def data : ByteArray := ByteArray.mk (Array.ofFn fun (i : Fin maxData) => (i.val * 7 % 251).toUInt8)
 

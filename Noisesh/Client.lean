@@ -3,7 +3,7 @@ SPDX-FileCopyrightText: Copyright (C) 2026 David Stainton
 SPDX-License-Identifier: AGPL-3.0-only
 -/
 
-import Huh.Server
+import Noisesh.Server
 import Std.Async.Signal
 
 /-! # The client end of a session
@@ -11,7 +11,7 @@ import Std.Async.Signal
 `session` runs one connection over a pair of frame functions and a terminal, and returns the
 remote exit code; `run` connects it to a TCP server and the real terminal. -/
 
-namespace Huh.Client
+namespace Noisesh.Client
 
 open Uproar
 
@@ -103,8 +103,8 @@ def verifyKnownHost (knownHosts : System.FilePath) (hostId : String) (pub : Publ
   | .known => return true
   | .changed lines =>
     let which := ", ".intercalate (lines.map toString)
-    IO.eprintln s!"huh: THE HOST KEY FOR {hostId} HAS CHANGED to {fingerprint pub}; refusing."
-    IO.eprintln s!"huh: if the change is expected, remove line {which} of {knownHosts}."
+    IO.eprintln s!"noisesh: THE HOST KEY FOR {hostId} HAS CHANGED to {fingerprint pub}; refusing."
+    IO.eprintln s!"noisesh: if the change is expected, remove line {which} of {knownHosts}."
     return false
   | .unknown =>
     let yes ← ask s!"{hostId} is unknown, with key {fingerprint pub}.\nConnect and remember it? (yes/no) "
@@ -181,7 +181,7 @@ def run (cfg : Config) (transport : Transport) (host : String) (port : UInt16) :
   catch e =>
     restore
     hangup
-    IO.eprintln s!"huh: {failureMessage (← stage.get) target (fingerprint cfg.key.pub) (toString e)}"
+    IO.eprintln s!"noisesh: {failureMessage (← stage.get) target (fingerprint cfg.key.pub) (toString e)}"
     return 255
 
-end Huh.Client
+end Noisesh.Client

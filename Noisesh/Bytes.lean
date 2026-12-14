@@ -3,7 +3,7 @@ SPDX-FileCopyrightText: Copyright (C) 2026 David Stainton
 SPDX-License-Identifier: AGPL-3.0-only
 -/
 
-import Huh.Protocol
+import Noisesh.Protocol
 
 /-! # Bytes whose size is in their type
 
@@ -13,7 +13,7 @@ the data of one session message is a `Chunk`: each carries its bound as a field,
 long for the wire cannot be built. Bytes from elsewhere become these only through `ofBytes?`,
 which checks the size once. -/
 
-namespace Huh
+namespace Noisesh
 
 open Cryptlib.Util.Bytes (ofVector)
 
@@ -89,4 +89,4 @@ theorem ext {a b : Chunk} (h : a.bytes = b.bytes) : a = b := by
 
 end Chunk
 
-end Huh
+end Noisesh

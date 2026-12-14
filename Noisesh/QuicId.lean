@@ -3,7 +3,7 @@ SPDX-FileCopyrightText: Copyright (C) 2026 David Stainton
 SPDX-License-Identifier: AGPL-3.0-only
 -/
 
-import Huh.Keys
+import Noisesh.Keys
 import LeanTLS.X509
 import LeanTLS.KeySchedule
 
@@ -14,7 +14,7 @@ the host key seed, so one key file holds both identities:
 `ξ = BLAKE2s(key = host seed, "huh/1 quic mldsa65")`. Clients pin the SHA-256 of the key's
 SubjectPublicKeyInfo, which stays the same as the certificate is reissued. -/
 
-namespace Huh.QuicId
+namespace Noisesh.QuicId
 
 open Cryptlib.Util.Bytes (ofVector)
 
@@ -29,4 +29,4 @@ def publicKey (hostSeed : Seed) : ByteArray :=
 def pin (hostSeed : Seed) : Pin :=
   LeanTLS.KeySchedule.H.hash (LeanTLS.X509.mldsa65Spki (publicKey hostSeed))
 
-end Huh.QuicId
+end Noisesh.QuicId

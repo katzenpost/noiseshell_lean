@@ -1,4 +1,4 @@
-import Huh
+import Noisesh
 
 /-! # Programs that must not compile
 
@@ -6,7 +6,7 @@ Each example breaks a rule a type carries, and fails to compile with the error s
 
 namespace Tests.Rejects
 
-open Huh Uproar
+open Noisesh Uproar
 
 /--
 error: Type mismatch
@@ -117,19 +117,19 @@ in the application
 #guard_msgs in
 example (h : Handshake .client 3) : IO (Established .client) := h.finish
 
-/-- error: Invalid `⟨...⟩` notation: Constructor for `Huh.Accepted` is marked as private -/
+/-- error: Invalid `⟨...⟩` notation: Constructor for `Noisesh.Accepted` is marked as private -/
 #guard_msgs in
 example (k : PublicKey) : Accepted := ⟨k⟩
 
-/-- error: Invalid `⟨...⟩` notation: Constructor for `Huh.Handshake` is marked as private -/
+/-- error: Invalid `⟨...⟩` notation: Constructor for `Noisesh.Handshake` is marked as private -/
 #guard_msgs in
 example (st : HandshakeState) : Handshake .client 4 := ⟨st, none, by decide, by decide⟩
 
-/-- error: Invalid `⟨...⟩` notation: Constructor for `Huh.Established` is marked as private -/
+/-- error: Invalid `⟨...⟩` notation: Constructor for `Noisesh.Established` is marked as private -/
 #guard_msgs in
 example (t : TransportState) (p : Accepted) : Established .client := ⟨t, p⟩
 
-/-- error: Invalid `⟨...⟩` notation: Constructor for `Huh.Sender` is marked as private -/
+/-- error: Invalid `⟨...⟩` notation: Constructor for `Noisesh.Sender` is marked as private -/
 #guard_msgs in
 example (t : TransportState) : Sender .client := ⟨t, rekeyInterval, 0⟩
 

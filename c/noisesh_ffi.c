@@ -189,19 +189,19 @@ fail:;
   return io_errno_at(path);
 }
 
-LEAN_EXPORT lean_obj_res huh_spawn_pty(b_lean_obj_arg path, b_lean_obj_arg argv,
+LEAN_EXPORT lean_obj_res noisesh_spawn_pty(b_lean_obj_arg path, b_lean_obj_arg argv,
                                        b_lean_obj_arg envp, b_lean_obj_arg dir,
                                        uint16_t rows, uint16_t cols) {
   return spawn(path, argv, envp, dir, 1, rows, cols);
 }
 
-LEAN_EXPORT lean_obj_res huh_spawn_pipes(b_lean_obj_arg path, b_lean_obj_arg argv,
+LEAN_EXPORT lean_obj_res noisesh_spawn_pipes(b_lean_obj_arg path, b_lean_obj_arg argv,
                                          b_lean_obj_arg envp, b_lean_obj_arg dir) {
   return spawn(path, argv, envp, dir, 0, 0, 0);
 }
 
 /* An empty result is end of stream; a PTY master reports that as EIO once the slave closes. */
-LEAN_EXPORT lean_obj_res huh_read(uint32_t fd, size_t n) {
+LEAN_EXPORT lean_obj_res noisesh_read(uint32_t fd, size_t n) {
   lean_object *buf = lean_alloc_sarray(1, 0, n);
   ssize_t r;
   do r = read((int)fd, lean_sarray_cptr(buf), n);
@@ -214,7 +214,7 @@ LEAN_EXPORT lean_obj_res huh_read(uint32_t fd, size_t n) {
   return lean_io_result_mk_ok(buf);
 }
 
-LEAN_EXPORT lean_obj_res huh_write(uint32_t fd, b_lean_obj_arg bytes) {
+LEAN_EXPORT lean_obj_res noisesh_write(uint32_t fd, b_lean_obj_arg bytes) {
   const uint8_t *p = lean_sarray_cptr(bytes);
   size_t left = lean_sarray_size(bytes);
   while (left > 0) {
@@ -229,19 +229,19 @@ LEAN_EXPORT lean_obj_res huh_write(uint32_t fd, b_lean_obj_arg bytes) {
   return io_unit();
 }
 
-LEAN_EXPORT lean_obj_res huh_close(uint32_t fd) {
+LEAN_EXPORT lean_obj_res noisesh_close(uint32_t fd) {
   if (close((int)fd) < 0 && errno != EINTR) return io_errno();
   return io_unit();
 }
 
-LEAN_EXPORT lean_obj_res huh_pty_resize(uint32_t fd, uint16_t rows, uint16_t cols) {
+LEAN_EXPORT lean_obj_res noisesh_pty_resize(uint32_t fd, uint16_t rows, uint16_t cols) {
   struct winsize ws = {.ws_row = rows, .ws_col = cols};
   if (ioctl((int)fd, TIOCSWINSZ, &ws) < 0) return io_errno();
   return io_unit();
 }
 
 /* Signals the child's whole process group; false for a signal name we don't know. */
-LEAN_EXPORT lean_obj_res huh_kill_group(uint32_t pid, b_lean_obj_arg name) {
+LEAN_EXPORT lean_obj_res noisesh_kill_group(uint32_t pid, b_lean_obj_arg name) {
   int sig = signal_number(lean_string_cstr(name));
   if (sig < 0) return lean_io_result_mk_ok(lean_box(0));
   if (kill(-(pid_t)pid, sig) < 0 && errno != ESRCH) return io_errno();
@@ -249,7 +249,7 @@ LEAN_EXPORT lean_obj_res huh_kill_group(uint32_t pid, b_lean_obj_arg name) {
 }
 
 /* (exit code, "") for a normal exit, (0, signal name) for death by signal. */
-LEAN_EXPORT lean_obj_res huh_wait(uint32_t pid) {
+LEAN_EXPORT lean_obj_res noisesh_wait(uint32_t pid) {
   int status;
   pid_t r;
   do r = waitpid((pid_t)pid, &status, 0);
@@ -260,7 +260,7 @@ LEAN_EXPORT lean_obj_res huh_wait(uint32_t pid) {
   return lean_io_result_mk_ok(pair(lean_box_uint32((uint32_t)WEXITSTATUS(status)), lean_mk_string("")));
 }
 
-LEAN_EXPORT lean_obj_res huh_tty_raw(uint32_t fd) {
+LEAN_EXPORT lean_obj_res noisesh_tty_raw(uint32_t fd) {
   struct termios saved, raw;
   if (tcgetattr((int)fd, &saved) < 0) return io_errno();
   raw = saved;
@@ -271,7 +271,7 @@ LEAN_EXPORT lean_obj_res huh_tty_raw(uint32_t fd) {
   return lean_io_result_mk_ok(out);
 }
 
-LEAN_EXPORT lean_obj_res huh_tty_restore(uint32_t fd, b_lean_obj_arg saved) {
+LEAN_EXPORT lean_obj_res noisesh_tty_restore(uint32_t fd, b_lean_obj_arg saved) {
   struct termios t;
   if (lean_sarray_size(saved) != sizeof(t)) return io_user_error("bad saved terminal state");
   memcpy(&t, lean_sarray_cptr(saved), sizeof(t));
@@ -279,18 +279,18 @@ LEAN_EXPORT lean_obj_res huh_tty_restore(uint32_t fd, b_lean_obj_arg saved) {
   return io_unit();
 }
 
-LEAN_EXPORT lean_obj_res huh_tty_winsize(uint32_t fd) {
+LEAN_EXPORT lean_obj_res noisesh_tty_winsize(uint32_t fd) {
   struct winsize ws;
   if (ioctl((int)fd, TIOCGWINSZ, &ws) < 0) return io_errno();
   return lean_io_result_mk_ok(pair(lean_box(ws.ws_row), lean_box(ws.ws_col)));
 }
 
-LEAN_EXPORT lean_obj_res huh_isatty(uint32_t fd) {
+LEAN_EXPORT lean_obj_res noisesh_isatty(uint32_t fd) {
   return lean_io_result_mk_ok(lean_box(isatty((int)fd) ? 1 : 0));
 }
 
-/* Open /dev/tty with echo off: `(fd, saved state)`, the state for huh_tty_restore. */
-LEAN_EXPORT lean_obj_res huh_tty_open_noecho(void) {
+/* Open /dev/tty with echo off: `(fd, saved state)`, the state for noisesh_tty_restore. */
+LEAN_EXPORT lean_obj_res noisesh_tty_open_noecho(void) {
   int fd = open("/dev/tty", O_RDWR | O_NOCTTY | O_CLOEXEC);
   if (fd < 0) return io_errno();
   struct termios saved, quiet;
@@ -304,7 +304,7 @@ LEAN_EXPORT lean_obj_res huh_tty_open_noecho(void) {
 }
 
 /* (user name, home, shell) of the effective user. */
-LEAN_EXPORT lean_obj_res huh_getpw(void) {
+LEAN_EXPORT lean_obj_res noisesh_getpw(void) {
   struct passwd *pw = getpwuid(geteuid());
   if (pw == NULL) return io_user_error("no passwd entry for the current user");
   return lean_io_result_mk_ok(pair(lean_mk_string(pw->pw_name),
@@ -312,24 +312,24 @@ LEAN_EXPORT lean_obj_res huh_getpw(void) {
 }
 
 /* True when the file is ours and nobody else can read or write it. */
-LEAN_EXPORT lean_obj_res huh_file_private(b_lean_obj_arg path) {
+LEAN_EXPORT lean_obj_res noisesh_file_private(b_lean_obj_arg path) {
   struct stat st;
   if (stat(lean_string_cstr(path), &st) < 0) return io_errno_at(path);
   int ok = st.st_uid == geteuid() && (st.st_mode & 077) == 0;
   return lean_io_result_mk_ok(lean_box(ok ? 1 : 0));
 }
 
-LEAN_EXPORT lean_obj_res huh_syslog(uint32_t prio, b_lean_obj_arg msg) {
+LEAN_EXPORT lean_obj_res noisesh_syslog(uint32_t prio, b_lean_obj_arg msg) {
   static int opened = 0;
   if (!opened) {
-    openlog("huhd", LOG_PID, LOG_AUTH);
+    openlog("noiseshd", LOG_PID, LOG_AUTH);
     opened = 1;
   }
   syslog((int)prio, "%s", lean_string_cstr(msg));
   return io_unit();
 }
 
-LEAN_EXPORT lean_obj_res huh_ignore_sigpipe(void) {
+LEAN_EXPORT lean_obj_res noisesh_ignore_sigpipe(void) {
   signal(SIGPIPE, SIG_IGN);
   return io_unit();
 }
@@ -372,7 +372,7 @@ static lean_object *of_sockaddr(const struct sockaddr_storage *ss) {
   return b;
 }
 
-LEAN_EXPORT lean_obj_res huh_udp_open(uint8_t v6, uint32_t timeout_ms) {
+LEAN_EXPORT lean_obj_res noisesh_udp_open(uint8_t v6, uint32_t timeout_ms) {
   int fd = socket(v6 ? AF_INET6 : AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
   if (fd < 0) return io_errno();
   struct timeval tv = {.tv_sec = timeout_ms / 1000, .tv_usec = (timeout_ms % 1000) * 1000};
@@ -383,7 +383,7 @@ LEAN_EXPORT lean_obj_res huh_udp_open(uint8_t v6, uint32_t timeout_ms) {
   return lean_io_result_mk_ok(lean_box_uint32((uint32_t)fd));
 }
 
-LEAN_EXPORT lean_obj_res huh_udp_bind(uint32_t fd, b_lean_obj_arg addr) {
+LEAN_EXPORT lean_obj_res noisesh_udp_bind(uint32_t fd, b_lean_obj_arg addr) {
   struct sockaddr_storage ss;
   socklen_t len = to_sockaddr(addr, &ss);
   if (len == 0) return io_user_error("bad address");
@@ -391,7 +391,7 @@ LEAN_EXPORT lean_obj_res huh_udp_bind(uint32_t fd, b_lean_obj_arg addr) {
   return io_unit();
 }
 
-LEAN_EXPORT lean_obj_res huh_udp_connect(uint32_t fd, b_lean_obj_arg addr) {
+LEAN_EXPORT lean_obj_res noisesh_udp_connect(uint32_t fd, b_lean_obj_arg addr) {
   struct sockaddr_storage ss;
   socklen_t len = to_sockaddr(addr, &ss);
   if (len == 0) return io_user_error("bad address");
@@ -399,7 +399,7 @@ LEAN_EXPORT lean_obj_res huh_udp_connect(uint32_t fd, b_lean_obj_arg addr) {
   return io_unit();
 }
 
-LEAN_EXPORT lean_obj_res huh_udp_local(uint32_t fd) {
+LEAN_EXPORT lean_obj_res noisesh_udp_local(uint32_t fd) {
   struct sockaddr_storage ss;
   socklen_t len = sizeof(ss);
   if (getsockname((int)fd, (struct sockaddr *)&ss, &len) < 0) return io_errno();
@@ -410,7 +410,7 @@ LEAN_EXPORT lean_obj_res huh_udp_local(uint32_t fd) {
 
 /* Send every datagram to `dest`, or to the connected peer when `dest` is empty; whether the peer's
  * port was reported unreachable. Other errors drop the datagram, as UDP may. */
-LEAN_EXPORT lean_obj_res huh_udp_send(uint32_t fd, b_lean_obj_arg ds, b_lean_obj_arg dest) {
+LEAN_EXPORT lean_obj_res noisesh_udp_send(uint32_t fd, b_lean_obj_arg ds, b_lean_obj_arg dest) {
   struct sockaddr_storage ss;
   socklen_t len = lean_sarray_size(dest) == 0 ? 0 : to_sockaddr(dest, &ss);
   struct mmsghdr msgs[UDP_BATCH];
@@ -446,7 +446,7 @@ static _Thread_local uint8_t *recv_bufs;
 
 /* Up to `max` of the datagrams waiting, at least one, as (datagram, sender) pairs; empty after the socket's
  * timeout. */
-LEAN_EXPORT lean_obj_res huh_udp_recv(uint32_t fd, uint32_t max) {
+LEAN_EXPORT lean_obj_res noisesh_udp_recv(uint32_t fd, uint32_t max) {
   enum { SLOT = 65536 };
   if (recv_bufs == NULL && (recv_bufs = malloc((size_t)UDP_BATCH * SLOT)) == NULL)
     return io_user_error("out of memory");
@@ -479,8 +479,8 @@ LEAN_EXPORT lean_obj_res huh_udp_recv(uint32_t fd, uint32_t max) {
   return lean_io_result_mk_ok(out);
 }
 
-/* Wakes a thread blocked in `huh_udp_recv`, and makes later calls return at once. */
-LEAN_EXPORT lean_obj_res huh_udp_shutdown(uint32_t fd) {
+/* Wakes a thread blocked in `noisesh_udp_recv`, and makes later calls return at once. */
+LEAN_EXPORT lean_obj_res noisesh_udp_shutdown(uint32_t fd) {
   shutdown((int)fd, SHUT_RDWR);
   return io_unit();
 }

@@ -1,7 +1,7 @@
-import Huh
+import Noisesh
 import Std.Sync.Channel
 
-open Huh Uproar
+open Noisesh Uproar
 
 namespace Tests
 

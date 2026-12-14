@@ -10,18 +10,18 @@ import Std.Net.Addr
 Each call is one `sendmmsg` or `recvmmsg` in the calling thread, so a batch of datagrams costs one
 system call and no wakeups of other threads. -/
 
-namespace Huh.Udp
+namespace Noisesh.Udp
 
 open Std.Net
 
-@[extern "huh_udp_open"] opaque openRaw (v6 : Bool) (timeoutMs : UInt32) : IO UInt32
-@[extern "huh_udp_bind"] opaque bindRaw (fd : UInt32) (addr : @& ByteArray) : IO Unit
-@[extern "huh_udp_connect"] opaque connectRaw (fd : UInt32) (addr : @& ByteArray) : IO Unit
-@[extern "huh_udp_local"] opaque localRaw (fd : UInt32) : IO ByteArray
-@[extern "huh_udp_send"] opaque sendRaw (fd : UInt32) (ds : @& Array ByteArray) (dest : @& ByteArray) : IO Bool
-@[extern "huh_udp_recv"] opaque recvRaw (fd : UInt32) (max : UInt32) : IO (Array (ByteArray × ByteArray))
-@[extern "huh_udp_shutdown"] opaque shutdownRaw (fd : UInt32) : IO Unit
-@[extern "huh_close"] opaque closeRaw (fd : UInt32) : IO Unit
+@[extern "noisesh_udp_open"] opaque openRaw (v6 : Bool) (timeoutMs : UInt32) : IO UInt32
+@[extern "noisesh_udp_bind"] opaque bindRaw (fd : UInt32) (addr : @& ByteArray) : IO Unit
+@[extern "noisesh_udp_connect"] opaque connectRaw (fd : UInt32) (addr : @& ByteArray) : IO Unit
+@[extern "noisesh_udp_local"] opaque localRaw (fd : UInt32) : IO ByteArray
+@[extern "noisesh_udp_send"] opaque sendRaw (fd : UInt32) (ds : @& Array ByteArray) (dest : @& ByteArray) : IO Bool
+@[extern "noisesh_udp_recv"] opaque recvRaw (fd : UInt32) (max : UInt32) : IO (Array (ByteArray × ByteArray))
+@[extern "noisesh_udp_shutdown"] opaque shutdownRaw (fd : UInt32) : IO Unit
+@[extern "noisesh_close"] opaque closeRaw (fd : UInt32) : IO Unit
 
 /-- The IP bytes, then the port, big-endian. -/
 def encodeAddr : SocketAddress → ByteArray
@@ -60,4 +60,4 @@ one. -/
 def Socket.recv (s : Socket) (max : UInt32) : IO (Array (ByteArray × SocketAddress)) :=
   return (← recvRaw s.fd max).map fun (d, a) => (d, decodeAddr a)
 
-end Huh.Udp
+end Noisesh.Udp

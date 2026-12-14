@@ -1,6 +1,6 @@
 import Tests.Util
 
-open Huh
+open Noisesh
 
 namespace Tests.Frame
 

@@ -3,9 +3,9 @@ SPDX-FileCopyrightText: Copyright (C) 2026 David Stainton
 SPDX-License-Identifier: AGPL-3.0-only
 -/
 
-import Huh.Frame
-import Huh.QuicId
-import Huh.Udp
+import Noisesh.Frame
+import Noisesh.QuicId
+import Noisesh.Udp
 import LeanQUIC
 import Std.Async.DNS
 import Std.Sync.CancellationToken
@@ -21,7 +21,7 @@ sessions' channels and sends what the connections have to send.
 The server authenticates with ML-DSA-65 under its derived QUIC identity, and the client accepts it
 only under a pin from known-hosts. Clients are authenticated by the Noise handshake inside. -/
 
-namespace Huh.Quic
+namespace Noisesh.Quic
 
 open Std Std.Async Std.Net
 open LeanQUIC
@@ -465,4 +465,4 @@ def listen (addr : SocketAddress) (hostSeed : Seed) (onSession : Link → IO Uni
   let task ← IO.asTask (prio := .dedicated) (run sock kick (some serving) none stopFlag)
   return { addr := ← sock.getSockName, task, stopFlag, kick }
 
-end Huh.Quic
+end Noisesh.Quic

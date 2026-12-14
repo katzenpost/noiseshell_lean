@@ -3,8 +3,8 @@ SPDX-FileCopyrightText: Copyright (C) 2026 David Stainton
 SPDX-License-Identifier: AGPL-3.0-only
 -/
 
-import Huh.Handshake
-import Huh.Msg
+import Noisesh.Handshake
+import Noisesh.Msg
 
 /-! # Sealing and opening session messages
 
@@ -14,7 +14,7 @@ constructors are private: `Established.split` is the only way to get one, so ses
 are sealed only under keys a finished, verified handshake produced. The side `s` seals only the
 messages it sends, `Msg s`, and opens only its peer's, `Msg s.peer`. -/
 
-namespace Huh
+namespace Noisesh
 
 open Uproar
 
@@ -56,4 +56,4 @@ def Receiver.open (rcv : Receiver s) (ct : Frame) : Except String (Msg s.peer ×
   let t := if count % rcv.interval == 0 then t.rekeyRecv protocol.cipher else t
   return (m, ⟨t, rcv.interval, count⟩)
 
-end Huh
+end Noisesh

@@ -3,7 +3,7 @@
  "packages":
  [{"type": "path",
    "scope": "",
-   "name": "huh",
+   "name": "noisesh",
    "manifestFile": "lake-manifest.json",
    "inherited": false,
    "dir": "../",
@@ -178,6 +178,6 @@
    "inputRev": "v4.33.1",
    "inherited": true,
    "configFile": "lakefile.toml"}],
- "name": "«huh-bench»",
+ "name": "«noisesh-bench»",
  "lakeDir": ".lake",
  "fixedToolchain": false}

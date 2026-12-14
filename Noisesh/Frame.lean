@@ -3,7 +3,7 @@ SPDX-FileCopyrightText: Copyright (C) 2026 David Stainton
 SPDX-License-Identifier: AGPL-3.0-only
 -/
 
-import Huh.Codec
+import Noisesh.Codec
 import Uproar.Crypto
 
 /-! # Frames: a 16-bit big-endian length, then a Noise message
@@ -12,7 +12,7 @@ A `Frame` holds at most `maxMessageLen` bytes, the most a Noise message may have
 always fits the header and writing one cannot fail. Bytes become a frame through `ofBytes?`, once,
 where they come from: a read from the network, or a message Noise wrote. -/
 
-namespace Huh
+namespace Noisesh
 
 open Uproar (maxMessageLen)
 
@@ -93,4 +93,4 @@ structure Frames where
 
 def Frames.ofStreams (inp out : IO.FS.Stream) : Frames := ⟨writeFrame out, readFrame inp⟩
 
-end Huh
+end Noisesh

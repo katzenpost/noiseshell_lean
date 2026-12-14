@@ -1,7 +1,7 @@
 import Lake
 open Lake DSL System
 
-package huh where
+package noisesh where
   version := v!"0.2.0"
   description := "Secure remote shell based on PQ Noise"
   keywords := #["ssh", "remote-shell", "noise", "post-quantum", "cryptography"]
@@ -17,29 +17,29 @@ require lean_quic from git "https://github.com/katzenpost/lean_quic.git" @ "1af2
 require cryptlib from git "https://github.com/katzenpost/cryptlib.git" @ "973cb6767b9791534a06977f93c4b1be8aa4f104"
 
 @[default_target]
-lean_lib Huh
+lean_lib Noisesh
 
 lean_lib Tests
 
-target huh_ffi.o pkg : FilePath := do
-  let src ← inputTextFile (pkg.dir / "c" / "huh_ffi.c")
-  buildO (pkg.buildDir / "c" / "huh_ffi.o") src
+target noisesh_ffi.o pkg : FilePath := do
+  let src ← inputTextFile (pkg.dir / "c" / "noisesh_ffi.c")
+  buildO (pkg.buildDir / "c" / "noisesh_ffi.o") src
     #["-I", (← getLeanIncludeDir).toString] #["-fPIC", "-O2", "-Wall", "-D_GNU_SOURCE"]
 
-extern_lib huhffi pkg := do
-  buildStaticLib (pkg.staticLibDir / nameToStaticLib "huhffi") #[← huh_ffi.o.fetch]
+extern_lib noiseshffi pkg := do
+  buildStaticLib (pkg.staticLibDir / nameToStaticLib "noiseshffi") #[← noisesh_ffi.o.fetch]
 
-lean_exe huh where
-  root := `Main.Huh
+lean_exe noisesh where
+  root := `Main.Noisesh
 
-lean_exe huhd where
-  root := `Main.Huhd
+lean_exe noiseshd where
+  root := `Main.Noiseshd
 
-lean_exe «huh-keygen» where
+lean_exe «noisesh-keygen» where
   root := `Main.Keygen
 
-lean_exe «huh-test» where
+lean_exe «noisesh-test» where
   root := `Tests.Main
 
-lean_exe «huh-pty-test» where
+lean_exe «noisesh-pty-test» where
   root := `Tests.PtyE2E

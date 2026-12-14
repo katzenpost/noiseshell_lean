@@ -3,7 +3,7 @@ SPDX-FileCopyrightText: Copyright (C) 2026 David Stainton
 SPDX-License-Identifier: AGPL-3.0-only
 -/
 
-import Huh.Bytes
+import Noisesh.Bytes
 
 /-! # Codecs
 
@@ -12,7 +12,7 @@ The law is a field, so a codec that breaks it cannot be built, and each codec is
 of its round trip. Formats are built from the decoders `Dec` and encoders `Enc` here, each of
 which undoes the other whatever bytes follow. -/
 
-namespace Huh
+namespace Noisesh
 
 open ByteArray
 
@@ -143,4 +143,4 @@ theorem self_of_append {α : Type} {d : Dec α} {e : ByteArray} {a : α}
 
 end Dec
 
-end Huh
+end Noisesh

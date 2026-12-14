@@ -1,8 +1,8 @@
-name = "huh-bench"
+name = "noisesh-bench"
 reservoir = false
 version = "0.1.0"
 packagesDir = "../.lake/packages"
-defaultTargets = ["huh-bench"]
+defaultTargets = ["noisesh-bench"]
 
 [leanOptions]
 pp.unicode.fun = true
@@ -14,15 +14,15 @@ name = "LeanBench"
 git = "https://github.com/alok/LeanBench"
 rev = "250d2a892bf8c91ec3ae5de8517793e18379f97b"
 
-# Declared last so that huh's pins, Mathlib's included, take precedence over LeanBench's.
+# Declared last so that noisesh's pins, Mathlib's included, take precedence over LeanBench's.
 [[require]]
-name = "huh"
+name = "noisesh"
 path = "../"
 
 [[lean_lib]]
-name = "HuhBench"
-globs = ["HuhBench.+"]
+name = "NoiseshBench"
+globs = ["NoiseshBench.+"]
 
 [[lean_exe]]
-name = "huh-bench"
-root = "HuhBench.Main"
+name = "noisesh-bench"
+root = "NoiseshBench.Main"

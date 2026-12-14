@@ -3,7 +3,7 @@ SPDX-FileCopyrightText: Copyright (C) 2026 David Stainton
 SPDX-License-Identifier: AGPL-3.0-only
 -/
 
-import Huh.Msg
+import Noisesh.Msg
 
 /-! # Which messages each side accepts, and when
 
@@ -12,7 +12,7 @@ Only legal transitions have a constructor: stdin cannot be written once closed, 
 be resized without a PTY, nothing happens before `open_` but spawning, and nothing at all after
 `exit`. `step` reads a message as such an action, or refuses it. -/
 
-namespace Huh
+namespace Noisesh
 
 namespace Server
 
@@ -87,4 +87,4 @@ theorem Action.exited_final {q : Phase} : Action .exited q → False := nofun
 
 end Client
 
-end Huh
+end Noisesh
